@@ -10,6 +10,8 @@ export const metadata: Metadata = {
     template: `%s · ${he.app.name}`,
   },
   description: he.app.tagline,
+  // Private library: keep it out of search engines even if it is ever exposed.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

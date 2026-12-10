@@ -8,14 +8,17 @@ import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
 import { formatDate, todayDateInput } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
 import { formatIngredientAmount } from "@/lib/quantity";
-import { requireUser } from "@/server/auth/current-user";
+import { getCurrentUser, requireUser } from "@/server/auth/current-user";
 import { getRecipe } from "@/server/recipes/service";
 
 type PageProps = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const user = await requireUser();
+  // Metadata runs alongside the page render, so it must not throw a redirect of its own.
+  const user = await getCurrentUser();
+  if (!user) return { title: he.app.name };
+
   const recipe = await getRecipe(user.id, id);
   return { title: recipe?.title ?? he.errors.notFoundTitle };
 }

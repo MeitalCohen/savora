@@ -7,11 +7,18 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+# `npm ci` runs the postinstall hook (`prisma generate`), which needs the schema to exist.
+COPY prisma/schema.prisma ./prisma/schema.prisma
+COPY prisma7.config.ts ./
 RUN npm ci
 
 FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+# Every route is dynamic, so the build never queries the database — but Next still loads the
+# route modules, and `src/server/db.ts` deliberately fails fast when DATABASE_URL is missing.
+# A throwaway build-time value keeps that guard intact for the runtime container.
+ENV DATABASE_URL=file:/tmp/next-build.db
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate && npm run build
@@ -31,7 +38,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/src/generated ./src/generated
+# `prisma db seed` imports from src/server/**, so keep the sources available at runtime.
+COPY --from=builder /app/src ./src
 COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/prisma7.config.ts ./prisma7.config.ts
 COPY --from=builder /app/package.json ./package.json

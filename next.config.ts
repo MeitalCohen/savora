@@ -16,6 +16,22 @@ const nextConfig: NextConfig = {
       },
     },
   },
+
+  // Cheap hardening for a private personal app. A full CSP is deliberately left out: it
+  // needs per-request nonces with inline Next.js scripts and is not worth the risk of a
+  // broken page for a single-user LAN deployment behind HTTPS.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

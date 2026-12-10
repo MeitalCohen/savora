@@ -241,8 +241,8 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   hundreds of recipes; move to SQL/denormalized counters when it matters.
 - The login throttle resets on restart.
 - No photos, tags/collections, duplicate detection, or URL import yet.
-- The Docker image keeps dev dependencies (the Prisma CLI is needed for `migrate deploy`);
-  `output: "standalone"` is the future size optimization.
+- The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
+  `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
 - `npm audit` reports 3 high-severity advisories in `effect`, pulled in transitively by
   `@prisma/config` (Prisma CLI, dev-time only). No runtime exposure; tracked for the next Prisma
   patch.
