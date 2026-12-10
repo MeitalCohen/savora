@@ -1,0 +1,510 @@
+import type { Prisma } from "@/generated/prisma/client";
+import type {
+  AccessStatus,
+  CookingOutcome,
+  Difficulty,
+  FieldConfidence,
+  RecipeStatus,
+  SourceType,
+} from "@/generated/prisma/enums";
+
+import { prisma } from "@/server/db";
+import { parseQuantity } from "@/lib/quantity";
+
+import type {
+  ConfidenceValue,
+  CookingAttemptFormValues,
+  LibraryQuery,
+  RecipeFormValues,
+} from "./schema";
+import { isHttpUrl } from "./schema";
+
+/**
+ * Recipe domain service.
+ *
+ * Rules encoded here:
+ * - every query is scoped by `ownerId` (ownership boundary from day one);
+ * - unknown values stay `null` — nothing is invented to fill a gap;
+ * - DTOs are plain, serializable objects (Decimal -> string, Date -> ISO), so they can be
+ *   passed to Client Components without leaking Prisma types across the boundary.
+ */
+
+export type IngredientDto = {
+  id: string;
+  position: number;
+  name: string;
+  quantity: string | null;
+  unit: string | null;
+  originalQuantityText: string | null;
+  notes: string | null;
+  isOptional: boolean;
+  confidence: FieldConfidence | null;
+};
+
+export type StepDto = {
+  id: string;
+  position: number;
+  text: string;
+  durationMinutes: number | null;
+  temperatureValue: string | null;
+  temperatureUnit: string | null;
+  notes: string | null;
+};
+
+export type SourceDto = {
+  id: string;
+  platform: string;
+  sourceUrl: string;
+  sourceType: SourceType;
+  accessStatus: AccessStatus;
+  sourceTitle: string | null;
+  sourceAuthor: string | null;
+  retrievedAt: string;
+};
+
+export type CookingAttemptDto = {
+  id: string;
+  cookedAt: string;
+  outcome: CookingOutcome;
+  rating: number | null;
+  notes: string | null;
+  changesMade: string | null;
+};
+
+export type OutcomeSummary = {
+  attemptCount: number;
+  latestOutcome: CookingOutcome | null;
+  latestCookedAt: string | null;
+  lastSuccessfulAt: string | null;
+};
+
+export type RecipeSummaryDto = OutcomeSummary & {
+  id: string;
+  title: string;
+  description: string | null;
+  status: RecipeStatus;
+  difficulty: Difficulty | null;
+  prepTimeMinutes: number | null;
+  cookTimeMinutes: number | null;
+  totalTimeMinutes: number | null;
+  servings: string | null;
+  servingsText: string | null;
+  ingredientCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type RecipeDetailDto = RecipeSummaryDto & {
+  language: string;
+  notes: string | null;
+  ingredients: IngredientDto[];
+  steps: StepDto[];
+  sources: SourceDto[];
+  attempts: CookingAttemptDto[];
+};
+
+const listSelect = {
+  id: true,
+  title: true,
+  description: true,
+  status: true,
+  difficulty: true,
+  prepTimeMinutes: true,
+  cookTimeMinutes: true,
+  totalTimeMinutes: true,
+  servings: true,
+  servingsText: true,
+  createdAt: true,
+  updatedAt: true,
+  _count: { select: { ingredients: true } },
+  cookingAttempts: {
+    select: { outcome: true, cookedAt: true, createdAt: true },
+    orderBy: [{ cookedAt: "desc" }, { createdAt: "desc" }],
+  },
+} satisfies Prisma.RecipeSelect;
+
+const detailInclude = {
+  ingredients: { orderBy: { position: "asc" } },
+  steps: { orderBy: { position: "asc" } },
+  sources: { orderBy: { retrievedAt: "desc" } },
+  cookingAttempts: {
+    orderBy: [{ cookedAt: "desc" }, { createdAt: "desc" }],
+  },
+} satisfies Prisma.RecipeInclude;
+
+type ListRow = Prisma.RecipeGetPayload<{ select: typeof listSelect }>;
+type DetailRow = Prisma.RecipeGetPayload<{ include: typeof detailInclude }>;
+
+type AttemptLike = { outcome: CookingOutcome; cookedAt: Date; createdAt?: Date };
+
+/** Latest-by-cookedAt summary. Never a single stored boolean — derived per read. */
+export function summarizeAttempts(attempts: AttemptLike[]): OutcomeSummary {
+  if (attempts.length === 0) {
+    return { attemptCount: 0, latestOutcome: null, latestCookedAt: null, lastSuccessfulAt: null };
+  }
+
+  const sorted = [...attempts].sort(compareAttemptsDesc);
+  const latest = sorted[0];
+  const lastSuccess = sorted.find((attempt) => attempt.outcome === "SUCCESSFUL");
+
+  return {
+    attemptCount: attempts.length,
+    latestOutcome: latest.outcome,
+    latestCookedAt: latest.cookedAt.toISOString(),
+    lastSuccessfulAt: lastSuccess ? lastSuccess.cookedAt.toISOString() : null,
+  };
+}
+
+function compareAttemptsDesc(a: AttemptLike, b: AttemptLike): number {
+  const byCookedAt = b.cookedAt.getTime() - a.cookedAt.getTime();
+  if (byCookedAt !== 0) return byCookedAt;
+  const aCreated = a.createdAt?.getTime() ?? 0;
+  const bCreated = b.createdAt?.getTime() ?? 0;
+  return bCreated - aCreated;
+}
+
+export function matchesOutcomeFilter(
+  summary: Pick<OutcomeSummary, "attemptCount" | "latestOutcome">,
+  filter: LibraryQuery["outcome"],
+): boolean {
+  switch (filter) {
+    case "successful":
+      return summary.latestOutcome === "SUCCESSFUL";
+    case "unsuccessful":
+      return summary.latestOutcome === "UNSUCCESSFUL";
+    case "notTried":
+      return summary.attemptCount === 0;
+    case "all":
+    default:
+      return true;
+  }
+}
+
+export async function listRecipes(ownerId: string, query: LibraryQuery): Promise<RecipeSummaryDto[]> {
+  const search = query.q.trim();
+
+  const rows = await prisma.recipe.findMany({
+    where: {
+      ownerId,
+      status: { not: "ARCHIVED" },
+      ...(search
+        ? {
+            OR: [
+              { title: { contains: search } },
+              { ingredients: { some: { name: { contains: search } } } },
+            ],
+          }
+        : {}),
+    },
+    select: listSelect,
+  });
+
+  const summaries = rows.map(toSummary);
+  const filtered = summaries.filter((recipe) => matchesOutcomeFilter(recipe, query.outcome));
+
+  return sortSummaries(filtered, query.sort);
+}
+
+function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]): RecipeSummaryDto[] {
+  const sorted = [...recipes];
+
+  switch (sort) {
+    case "title":
+      sorted.sort((a, b) => a.title.localeCompare(b.title, "he"));
+      break;
+    case "recentlyCooked":
+      sorted.sort((a, b) => {
+        const aTime = a.latestCookedAt ? Date.parse(a.latestCookedAt) : 0;
+        const bTime = b.latestCookedAt ? Date.parse(b.latestCookedAt) : 0;
+        if (aTime !== bTime) return bTime - aTime;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      });
+      break;
+    case "newest":
+    default:
+      sorted.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      break;
+  }
+
+  return sorted;
+}
+
+export async function getRecipe(ownerId: string, id: string): Promise<RecipeDetailDto | null> {
+  const row = await prisma.recipe.findFirst({
+    where: { id, ownerId },
+    include: detailInclude,
+  });
+
+  return row ? toDetail(row) : null;
+}
+
+export async function countRecipes(ownerId: string): Promise<number> {
+  return prisma.recipe.count({ where: { ownerId, status: { not: "ARCHIVED" } } });
+}
+
+export async function createRecipe(ownerId: string, values: RecipeFormValues): Promise<string> {
+  const recipe = await prisma.recipe.create({
+    data: {
+      ownerId,
+      ...toScalars(values),
+      ingredients: { create: values.ingredients.map(toIngredientRow) },
+      steps: { create: values.steps.map(toStepRow) },
+      ...(values.sourceUrl ? { sources: { create: [toSourceRow(values.sourceUrl)] } } : {}),
+    },
+    select: { id: true },
+  });
+
+  return recipe.id;
+}
+
+export async function updateRecipe(
+  ownerId: string,
+  id: string,
+  values: RecipeFormValues,
+): Promise<void> {
+  const existing = await prisma.recipe.findFirst({
+    where: { id, ownerId },
+    select: { id: true, sources: { select: { sourceUrl: true } } },
+  });
+
+  if (!existing) throw new Error("RECIPE_NOT_FOUND");
+
+  const knownUrls = new Set(existing.sources.map((source) => source.sourceUrl));
+  const shouldAddSource = values.sourceUrl !== "" && !knownUrls.has(values.sourceUrl);
+
+  await prisma.$transaction([
+    prisma.recipe.update({ where: { id }, data: toScalars(values) }),
+    prisma.ingredient.deleteMany({ where: { recipeId: id } }),
+    prisma.instructionStep.deleteMany({ where: { recipeId: id } }),
+    ...(values.ingredients.length > 0
+      ? [
+          prisma.ingredient.createMany({
+            data: values.ingredients.map((ingredient, index) => ({
+              recipeId: id,
+              ...toIngredientRow(ingredient, index),
+            })),
+          }),
+        ]
+      : []),
+    ...(values.steps.length > 0
+      ? [
+          prisma.instructionStep.createMany({
+            data: values.steps.map((step, index) => ({
+              recipeId: id,
+              ...toStepRow(step, index),
+            })),
+          }),
+        ]
+      : []),
+    ...(shouldAddSource
+      ? [prisma.recipeSource.create({ data: { recipeId: id, ...toSourceRow(values.sourceUrl) } })]
+      : []),
+  ]);
+}
+
+export async function deleteRecipe(ownerId: string, id: string): Promise<boolean> {
+  const result = await prisma.recipe.deleteMany({ where: { id, ownerId } });
+  return result.count > 0;
+}
+
+export async function addCookingAttempt(
+  ownerId: string,
+  recipeId: string,
+  values: CookingAttemptFormValues,
+  cookedAt: Date,
+): Promise<void> {
+  const recipe = await prisma.recipe.findFirst({
+    where: { id: recipeId, ownerId },
+    select: { id: true },
+  });
+
+  if (!recipe) throw new Error("RECIPE_NOT_FOUND");
+
+  await prisma.cookingAttempt.create({
+    data: {
+      recipeId,
+      ownerId,
+      cookedAt,
+      outcome: values.outcome,
+      rating: values.rating === "" ? null : Number(values.rating),
+      notes: values.notes === "" ? null : values.notes,
+      changesMade: values.changesMade === "" ? null : values.changesMade,
+    },
+  });
+}
+
+function toSummary(row: ListRow): RecipeSummaryDto {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    status: row.status,
+    difficulty: row.difficulty,
+    prepTimeMinutes: row.prepTimeMinutes,
+    cookTimeMinutes: row.cookTimeMinutes,
+    totalTimeMinutes: row.totalTimeMinutes,
+    servings: row.servings?.toString() ?? null,
+    servingsText: row.servingsText,
+    ingredientCount: row._count.ingredients,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    ...summarizeAttempts(row.cookingAttempts),
+  };
+}
+
+function toDetail(row: DetailRow): RecipeDetailDto {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    language: row.language,
+    status: row.status,
+    difficulty: row.difficulty,
+    prepTimeMinutes: row.prepTimeMinutes,
+    cookTimeMinutes: row.cookTimeMinutes,
+    totalTimeMinutes: row.totalTimeMinutes,
+    servings: row.servings?.toString() ?? null,
+    servingsText: row.servingsText,
+    notes: row.notes,
+    ingredientCount: row.ingredients.length,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    ingredients: row.ingredients.map((ingredient) => ({
+      id: ingredient.id,
+      position: ingredient.position,
+      name: ingredient.name,
+      quantity: ingredient.quantity?.toString() ?? null,
+      unit: ingredient.unit,
+      originalQuantityText: ingredient.originalQuantityText,
+      notes: ingredient.notes,
+      isOptional: ingredient.isOptional,
+      confidence: ingredient.confidence,
+    })),
+    steps: row.steps.map((step) => ({
+      id: step.id,
+      position: step.position,
+      text: step.text,
+      durationMinutes: step.durationMinutes,
+      temperatureValue: step.temperatureValue?.toString() ?? null,
+      temperatureUnit: step.temperatureUnit,
+      notes: step.notes,
+    })),
+    sources: row.sources.map((source) => ({
+      id: source.id,
+      platform: source.platform,
+      sourceUrl: source.sourceUrl,
+      sourceType: source.sourceType,
+      accessStatus: source.accessStatus,
+      sourceTitle: source.sourceTitle,
+      sourceAuthor: source.sourceAuthor,
+      retrievedAt: source.retrievedAt.toISOString(),
+    })),
+    attempts: row.cookingAttempts.map((attempt) => ({
+      id: attempt.id,
+      cookedAt: attempt.cookedAt.toISOString(),
+      outcome: attempt.outcome,
+      rating: attempt.rating,
+      notes: attempt.notes,
+      changesMade: attempt.changesMade,
+    })),
+    ...summarizeAttempts(row.cookingAttempts),
+  };
+}
+
+type RecipeScalars = {
+  title: string;
+  description: string | null;
+  language: string;
+  status: RecipeStatus;
+  prepTimeMinutes: number | null;
+  cookTimeMinutes: number | null;
+  totalTimeMinutes: number | null;
+  servings: string | null;
+  servingsText: string | null;
+  difficulty: Difficulty | null;
+  notes: string | null;
+};
+
+function toScalars(values: RecipeFormValues): RecipeScalars {
+  const servings = parseQuantity(values.servings);
+
+  return {
+    title: values.title,
+    description: values.description === "" ? null : values.description,
+    language: values.language === "" ? "he" : values.language,
+    status: values.status,
+    prepTimeMinutes: toNullableInt(values.prepTime),
+    cookTimeMinutes: toNullableInt(values.cookTime),
+    totalTimeMinutes: toNullableInt(values.totalTime),
+    servings: servings.quantity === null ? null : servings.quantity.toString(),
+    servingsText: servings.originalQuantityText,
+    difficulty: values.difficulty === "" ? null : values.difficulty,
+    notes: values.notes === "" ? null : values.notes,
+  };
+}
+
+export function toIngredientRow(
+  ingredient: RecipeFormValues["ingredients"][number],
+  position: number,
+): Omit<Prisma.IngredientCreateManyInput, "recipeId"> {
+  const quantity = parseQuantity(ingredient.quantity);
+
+  return {
+    position,
+    name: ingredient.name,
+    quantity: quantity.quantity === null ? null : quantity.quantity.toString(),
+    unit: ingredient.unit === "" ? null : ingredient.unit,
+    originalQuantityText: quantity.originalQuantityText,
+    notes: ingredient.notes === "" ? null : ingredient.notes,
+    isOptional: ingredient.isOptional,
+    confidence: (ingredient.confidence ?? null) as ConfidenceValue | null,
+  };
+}
+
+export function toStepRow(
+  step: RecipeFormValues["steps"][number],
+  position: number,
+): Omit<Prisma.InstructionStepCreateManyInput, "recipeId"> {
+  const temperature = step.temperatureValue.trim();
+
+  return {
+    position,
+    text: step.text,
+    durationMinutes: toNullableInt(step.durationMinutes),
+    temperatureValue: temperature === "" ? null : temperature.replace(",", "."),
+    temperatureUnit: step.temperatureUnit === "" ? null : step.temperatureUnit,
+    notes: step.notes === "" ? null : step.notes,
+  };
+}
+
+export function toSourceRow(sourceUrl: string): {
+  platform: string;
+  sourceUrl: string;
+  sourceType: SourceType;
+  accessStatus: AccessStatus;
+} {
+  return {
+    platform: platformFromUrl(sourceUrl),
+    sourceUrl,
+    sourceType: "RECIPE_WEBPAGE",
+    accessStatus: "SUCCESS",
+  };
+}
+
+/** `https://www.example.com/a` -> `example.com`. Falls back to `manual`. */
+export function platformFromUrl(sourceUrl: string): string {
+  if (!isHttpUrl(sourceUrl)) return "manual";
+  try {
+    const host = new URL(sourceUrl).hostname.toLowerCase();
+    return host.startsWith("www.") ? host.slice(4) : host;
+  } catch {
+    return "manual";
+  }
+}
+
+export function toNullableInt(value: string): number | null {
+  const text = value.trim();
+  if (text === "") return null;
+  const parsed = Number(text);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}

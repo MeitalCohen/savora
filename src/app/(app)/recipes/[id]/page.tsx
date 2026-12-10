@@ -1,0 +1,277 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { CookedForm } from "@/components/cooked-form";
+import { DeleteRecipeButton } from "@/components/delete-recipe-button";
+import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
+import { formatDate, todayDateInput } from "@/lib/dates";
+import { he } from "@/lib/i18n/he";
+import { formatIngredientAmount } from "@/lib/quantity";
+import { requireUser } from "@/server/auth/current-user";
+import { getRecipe } from "@/server/recipes/service";
+
+type PageProps = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  const user = await requireUser();
+  const recipe = await getRecipe(user.id, id);
+  return { title: recipe?.title ?? he.errors.notFoundTitle };
+}
+
+export default async function RecipePage({ params }: PageProps) {
+  const user = await requireUser();
+  const { id } = await params;
+  const recipe = await getRecipe(user.id, id);
+
+  if (!recipe) notFound();
+
+  const missing: string[] = [];
+  if (recipe.ingredients.length === 0) missing.push(he.recipe.missing.ingredients);
+  if (recipe.steps.length === 0) missing.push(he.recipe.missing.steps);
+  if (recipe.servings === null && recipe.servingsText === null) {
+    missing.push(he.recipe.missing.servings);
+  }
+  if (
+    recipe.prepTimeMinutes === null &&
+    recipe.cookTimeMinutes === null &&
+    recipe.totalTimeMinutes === null
+  ) {
+    missing.push(he.recipe.missing.time);
+  }
+  if (recipe.description === null) missing.push(he.recipe.missing.description);
+
+  const meta: Array<{ label: string; value: string }> = [];
+  if (recipe.prepTimeMinutes !== null) {
+    meta.push({
+      label: he.recipe.meta.prep,
+      value: `${recipe.prepTimeMinutes} ${he.recipe.meta.minutes}`,
+    });
+  }
+  if (recipe.cookTimeMinutes !== null) {
+    meta.push({
+      label: he.recipe.meta.cook,
+      value: `${recipe.cookTimeMinutes} ${he.recipe.meta.minutes}`,
+    });
+  }
+  if (recipe.totalTimeMinutes !== null) {
+    meta.push({
+      label: he.recipe.meta.total,
+      value: `${recipe.totalTimeMinutes} ${he.recipe.meta.minutes}`,
+    });
+  }
+  if (recipe.servings !== null || recipe.servingsText !== null) {
+    meta.push({
+      label: he.recipe.meta.servings,
+      value: recipe.servingsText ?? recipe.servings ?? "",
+    });
+  }
+  if (recipe.difficulty !== null) {
+    meta.push({ label: he.recipe.meta.difficulty, value: he.difficulty[recipe.difficulty] });
+  }
+
+  return (
+    <article className="flex flex-col gap-5">
+      <div>
+        <Link href="/" className="text-sm text-muted hover:text-accent">
+          {he.recipe.backToLibrary}
+        </Link>
+      </div>
+
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold text-ink sm:text-3xl">{recipe.title}</h1>
+            {recipe.status !== "READY" ? (
+              <span className="chip bg-accent-soft text-accent">{he.status[recipe.status]}</span>
+            ) : null}
+          </div>
+          {recipe.description ? (
+            <p className="max-w-2xl text-sm leading-relaxed text-muted">{recipe.description}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            <OutcomeChip outcome={recipe.latestOutcome} />
+            <span>{he.recipe.attemptedTimes(recipe.attemptCount)}</span>
+            {recipe.latestCookedAt ? (
+              <span>
+                · {he.card.lastCooked} {formatDate(recipe.latestCookedAt)}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
+            {he.recipe.edit}
+          </Link>
+          <DeleteRecipeButton recipeId={recipe.id} />
+        </div>
+      </header>
+
+      {meta.length > 0 ? (
+        <dl className="card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
+          {meta.map((entry) => (
+            <div key={entry.label}>
+              <dt className="text-xs text-muted">{entry.label}</dt>
+              <dd className="mt-0.5 text-sm font-medium text-ink">{entry.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      {missing.length > 0 ? (
+        <div className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
+          <p className="font-medium">{he.recipe.missingInfoTitle}</p>
+          <p className="mt-0.5 text-xs">{he.recipe.missingInfoBody}</p>
+          <ul className="mt-1 list-inside list-disc text-xs">
+            {missing.map((entry) => (
+              <li key={entry}>{entry}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <section className="card flex flex-col gap-3 p-5">
+          <h2 className="section-title">{he.recipe.ingredients}</h2>
+          {recipe.ingredients.length > 0 ? (
+            <ul className="flex flex-col divide-y divide-line">
+              {recipe.ingredients.map((ingredient) => (
+                <li key={ingredient.id} className="flex flex-wrap items-baseline gap-1.5 py-2 text-sm">
+                  <span className="font-medium text-ink">
+                    {formatIngredientAmount(
+                      ingredient.quantity,
+                      ingredient.originalQuantityText,
+                      ingredient.unit,
+                    )}
+                  </span>
+                  <span className="text-ink">{ingredient.name}</span>
+                  {ingredient.isOptional ? (
+                    <span className="chip bg-paper text-muted">{he.common.optional}</span>
+                  ) : null}
+                  {ingredient.notes ? (
+                    <span className="text-xs text-muted">({ingredient.notes})</span>
+                  ) : null}
+                  {ingredient.confidence === "LOW" ? (
+                    <span className="chip bg-warning-soft text-warning">{he.confidence.LOW}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">{he.recipe.noIngredients}</p>
+          )}
+        </section>
+
+        <section className="card flex flex-col gap-3 p-5">
+          <h2 className="section-title">{he.recipe.steps}</h2>
+          {recipe.steps.length > 0 ? (
+            <ol className="flex flex-col gap-3">
+              {recipe.steps.map((step) => (
+                <li key={step.id} className="flex gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent"
+                  >
+                    {step.position + 1}
+                  </span>
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm leading-relaxed text-ink">{step.text}</p>
+                    {step.durationMinutes !== null || step.temperatureValue !== null ? (
+                      <p className="text-xs text-muted">
+                        {[
+                          step.durationMinutes !== null
+                            ? `${step.durationMinutes} ${he.recipe.meta.minutes}`
+                            : null,
+                          step.temperatureValue !== null
+                            ? `${step.temperatureValue}${step.temperatureUnit ? ` ${step.temperatureUnit}` : ""}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    ) : null}
+                    {step.notes ? <p className="text-xs text-muted">{step.notes}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted">{he.recipe.noSteps}</p>
+          )}
+        </section>
+      </div>
+
+      {recipe.notes ? (
+        <section className="card flex flex-col gap-2 p-5">
+          <h2 className="section-title">{he.recipe.notes}</h2>
+          <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{recipe.notes}</p>
+        </section>
+      ) : null}
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="section-title">{he.recipe.sources}</h2>
+        {recipe.sources.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {recipe.sources.map((source) => (
+              <li key={source.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <a
+                  href={source.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  dir="ltr"
+                  className="max-w-full truncate text-accent underline-offset-2 hover:underline"
+                >
+                  {source.sourceUrl}
+                </a>
+                <span className="chip bg-paper text-muted">{he.sourceType[source.sourceType]}</span>
+                <span className="chip bg-paper text-muted">{source.platform}</span>
+                {source.accessStatus !== "SUCCESS" ? (
+                  <span className="chip bg-warning-soft text-warning">
+                    {he.accessStatus[source.accessStatus]}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">{he.sourceType.MANUAL}</p>
+        )}
+      </section>
+
+      <CookedForm recipeId={recipe.id} today={todayDateInput()} />
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="section-title">{he.recipe.cookingHistory}</h2>
+        {recipe.attempts.length > 0 ? (
+          <ul className="flex flex-col gap-3">
+            {recipe.attempts.map((attempt) => (
+              <li key={attempt.id} className="rounded-xl border border-line bg-paper/50 p-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <OutcomeChip outcome={attempt.outcome} />
+                  <span className="text-muted">{formatDate(attempt.cookedAt)}</span>
+                  <RatingStars rating={attempt.rating} />
+                </div>
+                {attempt.changesMade ? (
+                  <p className="mt-2 text-sm text-ink">
+                    <span className="text-xs font-medium text-muted">{he.cooked.changes}: </span>
+                    {attempt.changesMade}
+                  </p>
+                ) : null}
+                {attempt.notes ? (
+                  <p className="mt-1 text-sm text-ink">
+                    <span className="text-xs font-medium text-muted">{he.cooked.notes}: </span>
+                    {attempt.notes}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">{he.recipe.noAttempts}</p>
+        )}
+      </section>
+    </article>
+  );
+}

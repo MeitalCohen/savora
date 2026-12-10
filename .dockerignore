@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+.github
+docs
+*.log
+.env
+.env.*
+!.env.example
+prisma/dev.db
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+coverage
+.DS_Store

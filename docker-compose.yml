@@ -1,0 +1,32 @@
+# Home-server deployment (Orange Pi or any small Docker host).
+#
+#   cp .env.example .env      # fill AUTH_SECRET, SEED_*, APP_BASE_URL
+#   docker compose up -d --build
+#   docker compose exec app npx prisma db seed   # first run only: creates the account
+#
+# The SQLite database lives in the named volume `recipe-data`, so rebuilding the image
+# never touches recipe data.
+services:
+  app:
+    build: .
+    container_name: recipe-library
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Always keep the database inside the mounted volume, regardless of .env.
+      DATABASE_URL: file:/data/recipe-library.db
+      NODE_ENV: production
+    volumes:
+      - recipe-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  recipe-data:

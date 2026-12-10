@@ -1,0 +1,242 @@
+// Prisma schema for the Recipe Library.
+//
+// Design notes:
+// - Enums are used for closed vocabularies (statuses, outcomes, source types). SQLite stores
+//   them as text and Prisma validates at the client boundary. Domain code never depends on
+//   SQLite-specific behavior, so the datasource can be swapped for Postgres later.
+// - `platform` stays a free string on purpose: source adapters are added over time and must not
+//   require a migration to register a new platform.
+// - JSON payloads (raw extraction output) are stored as text because the initial datasource is
+//   SQLite; they are validated with Zod when read back.
+// - Every recipe-scoped table cascades from Recipe so "delete a recipe and its data" is one call.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// Owner boundary. Starts with a single personal user, but every recipe references an owner.
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  displayName  String
+  /// scrypt hash in the form `scrypt$N$r$p$salt$hash`. Never logged.
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  recipes    Recipe[]
+  attempts   CookingAttempt[]
+  importJobs ImportJob[]
+}
+
+enum RecipeStatus {
+  DRAFT
+  NEEDS_REVIEW
+  READY
+  ARCHIVED
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum FieldConfidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model Recipe {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+  /// BCP-47-ish language tag of the recipe content, e.g. `he`, `en`.
+  language    String        @default("he")
+  status      RecipeStatus  @default(DRAFT)
+
+  prepTimeMinutes  Int?
+  cookTimeMinutes  Int?
+  totalTimeMinutes Int?
+  /// Unknown stays null: never a fabricated guess.
+  servings         Decimal?
+  /// Verbatim serving wording that is not a plain number ("4-6", "סיר אחד").
+  servingsText     String?
+  difficulty       Difficulty?
+  notes            String?
+
+  /// Raw extraction output kept separate from user edits (provenance / audit trail).
+  extractionJson String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ingredients     Ingredient[]
+  steps           InstructionStep[]
+  sources         RecipeSource[]
+  cookingAttempts CookingAttempt[]
+  importJobs      ImportJob[]
+
+  @@index([ownerId, updatedAt])
+  @@index([ownerId, status])
+}
+
+model Ingredient {
+  id       String @id @default(cuid())
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  position Int
+  name     String
+  /// Null when the source did not state a quantity. Never fabricated.
+  quantity Decimal?
+  unit     String?
+  /// Verbatim quantity as written in the source ("a handful", "2-3"), when not numeric.
+  originalQuantityText String?
+  notes                String?
+  isOptional           Boolean         @default(false)
+  confidence           FieldConfidence?
+
+  @@index([recipeId, position])
+}
+
+model InstructionStep {
+  id       String @id @default(cuid())
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  position         Int
+  text             String
+  durationMinutes  Int?
+  temperatureValue Decimal?
+  temperatureUnit  String?
+  notes            String?
+
+  @@index([recipeId, position])
+}
+
+enum SourceType {
+  POST
+  COMMENT
+  RECIPE_WEBPAGE
+  MANUAL
+  VIDEO
+  OTHER
+}
+
+enum AccessStatus {
+  SUCCESS
+  PARTIAL
+  BLOCKED
+  UNSUPPORTED
+}
+
+model RecipeSource {
+  id       String @id @default(cuid())
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  /// Free string: `facebook`, `instagram`, `website`, ... (adapters grow over time).
+  platform   String
+  sourceUrl  String
+  sourceType SourceType
+  externalId String?
+
+  accessStatus AccessStatus
+  retrievedAt  DateTime     @default(now())
+
+  sourceTitle        String?
+  sourceAuthor       String?
+  contentFingerprint String?
+
+  @@index([recipeId])
+  @@index([sourceUrl])
+}
+
+enum InputChannel {
+  TELEGRAM
+  WEBSITE
+  MANUAL
+  OTHER
+}
+
+enum ImportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  BLOCKED
+}
+
+enum ImportStage {
+  VALIDATE_URL
+  FETCH_SOURCE
+  DISCOVER_LINKS
+  EXTRACT
+  MERGE
+  SAVE_DRAFT
+  NOTIFY
+  DONE
+}
+
+model ImportJob {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  submittedUrl String
+  inputChannel InputChannel
+  status       ImportStatus @default(QUEUED)
+  stage        ImportStage  @default(VALIDATE_URL)
+
+  errorCode    String?
+  errorMessage String?
+
+  recipeId String?
+  recipe   Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+
+  /// Raw pipeline output (candidate evidence, AI result) for inspection/debugging.
+  extractionJson String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([ownerId, status])
+  @@index([submittedUrl])
+}
+
+enum CookingOutcome {
+  SUCCESSFUL
+  UNSUCCESSFUL
+  MIXED
+  NOT_RATED
+}
+
+model CookingAttempt {
+  id       String @id @default(cuid())
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ownerId  String
+  owner    User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  cookedAt DateTime       @default(now())
+  outcome  CookingOutcome @default(NOT_RATED)
+  /// 1..5, nullable. Validated with Zod at the boundary.
+  rating  Int?
+
+  notes       String?
+  changesMade String?
+
+  createdAt DateTime @default(now())
+
+  @@index([recipeId, cookedAt])
+}
