@@ -14,6 +14,7 @@ import {
 } from "./schema";
 import {
   addCookingAttempt,
+  approveRecipe,
   createRecipe,
   purgeRecipe,
   restoreRecipe,
@@ -69,6 +70,21 @@ export async function updateRecipeAction(
   revalidatePath("/");
   revalidatePath(`/recipes/${recipeId}`);
   redirect(`/recipes/${recipeId}`);
+}
+
+/** Confirms a draft/needs-review recipe as ready, straight from its page. */
+export async function approveRecipeAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const recipeId = formData.get("id");
+  if (typeof recipeId !== "string" || recipeId === "") return;
+
+  const approved = await approveRecipe(user.id, recipeId);
+  if (!approved) redirect(`/recipes/${recipeId}`);
+
+  revalidatePath("/");
+  revalidatePath(`/recipes/${recipeId}`);
+  // Distinct URL so the router renders the confirmed state (and shows the notice).
+  redirect(`/recipes/${recipeId}?approved=1`);
 }
 
 /** Star / unstar from the library cards or the recipe page. Stays on the page. */

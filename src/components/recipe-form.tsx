@@ -592,13 +592,25 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
               <label className="label" htmlFor="status">
                 {he.fields.status}
               </label>
-              <select id="status" name="status" className="field" defaultValue={recipe?.status ?? "READY"}>
+              <select
+                id="status"
+                name="status"
+                className="field"
+                defaultValue={
+                  // Saving is the confirmation step: a draft that is saved becomes ready unless
+                  // the user explicitly chooses another status.
+                  recipe === undefined || recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW"
+                    ? "READY"
+                    : recipe.status
+                }
+              >
                 {STATUS_OPTIONS.map((status) => (
                   <option key={status} value={status}>
                     {he.status[status]}
                   </option>
                 ))}
               </select>
+              <p className="hint">{he.form.statusHint}</p>
             </div>
 
             <div>

@@ -332,6 +332,18 @@ export async function setRecipeFavorite(
   return result.count > 0;
 }
 
+/**
+ * Confirms a draft: DRAFT/NEEDS_REVIEW -> READY. This is what "saving = I checked it" means.
+ * Recipes that are already READY or ARCHIVED are left untouched (returns false).
+ */
+export async function approveRecipe(ownerId: string, id: string): Promise<boolean> {
+  const result = await prisma.recipe.updateMany({
+    where: { id, ownerId, deletedAt: null, status: { in: ["DRAFT", "NEEDS_REVIEW"] } },
+    data: { status: "READY" },
+  });
+  return result.count > 0;
+}
+
 /** Moves a recipe to the trash. Reversible until the retention window ends. */
 export async function trashRecipe(ownerId: string, id: string): Promise<boolean> {
   const result = await prisma.recipe.updateMany({

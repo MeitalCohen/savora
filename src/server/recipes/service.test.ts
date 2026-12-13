@@ -9,6 +9,7 @@ import {
   deleteRecipe,
   getRecipe,
   listRecipes,
+  approveRecipe,
   countRecipes,
   countTrashedRecipes,
   listTrashedRecipes,
@@ -601,5 +602,51 @@ describe("trash", () => {
     expect(await restoreRecipe(strangerId, recipeId)).toBe(false);
     expect(await purgeRecipe(strangerId, recipeId)).toBe(false);
     expect((await getRecipe(ownerId, recipeId))?.deletedAt).not.toBeNull();
+  });
+});
+
+describe("approveRecipe", () => {
+  it("confirms a needs-review draft as ready", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "מיובא", status: "NEEDS_REVIEW" } }),
+    );
+
+    expect((await getRecipe(ownerId, recipeId))?.status).toBe("NEEDS_REVIEW");
+    expect(await approveRecipe(ownerId, recipeId)).toBe(true);
+    expect((await getRecipe(ownerId, recipeId))?.status).toBe("READY");
+  });
+
+  it("approves a manual draft too", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(ownerId, recipeValues({ fields: { status: "DRAFT" } }));
+
+    expect(await approveRecipe(ownerId, recipeId)).toBe(true);
+    expect((await getRecipe(ownerId, recipeId))?.status).toBe("READY");
+  });
+
+  it("is a no-op for recipes that are already ready or archived", async () => {
+    const ownerId = await createUser("meital");
+    const ready = await createRecipe(ownerId, recipeValues());
+    const archived = await createRecipe(ownerId, recipeValues({ fields: { status: "ARCHIVED" } }));
+
+    expect(await approveRecipe(ownerId, ready)).toBe(false);
+    expect(await approveRecipe(ownerId, archived)).toBe(false);
+    expect((await getRecipe(ownerId, archived))?.status).toBe("ARCHIVED");
+  });
+
+  it("cannot approve a trashed recipe or someone else's recipe", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { status: "NEEDS_REVIEW" } }),
+    );
+
+    expect(await approveRecipe(strangerId, recipeId)).toBe(false);
+    await trashRecipe(ownerId, recipeId);
+    expect(await approveRecipe(ownerId, recipeId)).toBe(false);
+    expect((await getRecipe(ownerId, recipeId))?.status).toBe("NEEDS_REVIEW");
   });
 });

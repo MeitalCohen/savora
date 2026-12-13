@@ -23,6 +23,9 @@ Facebook, so import channels and source adapters can be layered on without rewri
   cooked, title, or favorites-first.
 - **Favorites**: a ★ on every recipe card and on the recipe page stars a recipe instantly
   (optimistic, no reload); `★ מועדפים` in the nav is a one-click shortcut to just those.
+- **Draft approval**: imports land as `ממתין לבדיקה`; **saving an edit approves the recipe**
+  (the editor defaults the status to ready), and there is a one-click **אישור המתכון** on the
+  recipe page. Once you have cooked it, the same banner says so and offers the button.
 - **Trash**: a 🗑 icon on cards and on the recipe page asks for confirmation, then moves the
   recipe to `/trash` where it can be restored for **7 days** before being deleted permanently
   (ingredients, steps, sources, and cooking history included).
@@ -288,7 +291,7 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-188 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+192 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -313,6 +316,8 @@ migrations, and cover:
 - trash: moving out of the library, restoring, permanent deletion with children, the expired-only
   sweep, read-only behavior while trashed (no edit/cook/star), and owner scoping for all three
   operations,
+- draft approval: DRAFT/NEEDS_REVIEW -> READY, no-op for ready/archived/trashed recipes, and
+  owner scoping,
 - Facebook imports: a public reel caption → 15-ingredient draft with `VIDEO` + reel id provenance, a
   login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption → verbatim caption in the
   notes with a warning, and a caption link → `LINK_FROM_CAPTION` import.

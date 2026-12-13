@@ -11,7 +11,12 @@ import { he } from "@/lib/i18n/he";
 import { daysUntilPurge } from "@/lib/trash";
 import { formatIngredientAmount } from "@/lib/quantity";
 import { getCurrentUser, requireUser } from "@/server/auth/current-user";
-import { purgeRecipeAction, restoreRecipeAction, trashRecipeAction } from "@/server/recipes/actions";
+import {
+  approveRecipeAction,
+  purgeRecipeAction,
+  restoreRecipeAction,
+  trashRecipeAction,
+} from "@/server/recipes/actions";
 import { getRecipe } from "@/server/recipes/service";
 
 type PageProps = { params: Promise<{ id: string }> };
@@ -33,12 +38,15 @@ export default async function RecipePage({
 }: PageProps & { searchParams: DetailSearchParams }) {
   const user = await requireUser();
   const { id } = await params;
-  const { restored } = await searchParams;
+  const { restored, approved } = await searchParams;
   const justRestored = restored === "1";
+  const justApproved = approved === "1";
 
   const recipe = await getRecipe(user.id, id);
 
   if (!recipe) notFound();
+
+  const unapproved = recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW";
 
   const missing: string[] = [];
   if (recipe.ingredients.length === 0) missing.push(he.recipe.missing.ingredients);
@@ -135,6 +143,15 @@ export default async function RecipePage({
         ) : null}
       </header>
 
+      {justApproved && !unapproved && recipe.deletedAt === null ? (
+        <div
+          role="status"
+          className="rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success"
+        >
+          <span className="font-medium">{he.recipe.approvedNotice}</span>
+        </div>
+      ) : null}
+
       {justRestored && recipe.deletedAt === null ? (
         <div
           role="status"
@@ -186,16 +203,23 @@ export default async function RecipePage({
         </div>
       ) : null}
 
-      {recipe.deletedAt === null && (recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW") ? (
+      {recipe.deletedAt === null && unapproved ? (
         <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent">
           <p className="font-medium">{he.recipe.draftNoticeTitle}</p>
-          <p className="mt-0.5 text-xs leading-relaxed">{he.recipe.draftNoticeBody}</p>
-          <Link
-            href={`/recipes/${recipe.id}/edit`}
-            className="mt-2 inline-block text-xs font-medium underline underline-offset-2"
-          >
-            {he.recipe.reviewDraft}
-          </Link>
+          <p className="mt-0.5 text-xs leading-relaxed">
+            {recipe.attemptCount > 0 ? he.recipe.draftNoticeCookedBody : he.recipe.draftNoticeBody}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <form action={approveRecipeAction}>
+              <input type="hidden" name="id" value={recipe.id} />
+              <button type="submit" className="btn-primary">
+                {he.recipe.approve}
+              </button>
+            </form>
+            <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
+              {he.recipe.reviewDraft}
+            </Link>
+          </div>
         </div>
       ) : null}
 
