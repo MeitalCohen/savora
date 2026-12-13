@@ -23,7 +23,9 @@ Facebook, so import channels and source adapters can be layered on without rewri
 - **Recipe page**: ingredients with quantities and units, ordered preparation steps, times,
   servings, difficulty, notes, original source links.
 - **Manual entry + editor**: add, edit, and delete recipes; per-ingredient quantity wording,
-  optional flag, and confidence; per-step duration/temperature.
+  optional flag, and confidence; per-step duration/temperature. The editor is a **three-step
+  wizard** (מצרכים → שלבי הכנה → פרטים נוספים) with a sticky bar, so it never becomes one endless
+  page — saving works from any step, and an invalid hidden field jumps you back to its step.
 - **"I cooked this"**: outcome (successful / unsuccessful / mixed / not rated), 1–5 rating,
   date, notes, changes made. Full attempt history; the latest attempt drives the badge and filters.
 - **Import from a URL**: paste a recipe link, watch the pipeline stages, and get a `NEEDS_REVIEW`

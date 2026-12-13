@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 
+import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
 import {
   createRecipeAction,
@@ -37,6 +38,27 @@ type StepRow = {
 const STATUS_OPTIONS: StatusValue[] = ["DRAFT", "NEEDS_REVIEW", "READY", "ARCHIVED"];
 const DIFFICULTY_OPTIONS: DifficultyValue[] = ["EASY", "MEDIUM", "HARD"];
 const CONFIDENCE_OPTIONS: ConfidenceValue[] = ["HIGH", "MEDIUM", "LOW"];
+
+/**
+ * The form is split into three steps so editing never becomes one endless page:
+ *   1. ingredients (plus the recipe name)
+ *   2. preparation steps
+ *   3. everything optional (description, times, servings, source)
+ *
+ * All three sections stay mounted and are only visually hidden, so the single server action
+ * still receives one complete FormData payload — the wizard is purely a presentation layer.
+ */
+
+const STEP_KEYS = ["ingredients", "steps", "details"] as const;
+type StepKey = (typeof STEP_KEYS)[number];
+
+const STEP_LABELS: Record<StepKey, string> = {
+  ingredients: he.form.stepIngredients,
+  steps: he.form.stepSteps,
+  details: he.form.stepDetails,
+};
+
+const LAST_STEP = STEP_KEYS.length - 1;
 
 /** Builds exactly the shape the server schema validates (no React bookkeeping fields). */
 function toIngredientsPayload(rows: IngredientRow[]) {
@@ -100,10 +122,23 @@ function toStepRows(recipe?: RecipeDetailDto): StepRow[] {
   }));
 }
 
+/** Which wizard step a validation path belongs to ("ingredients.0.name" -> step 0). */
+function stepForPath(path: string): number {
+  if (path.startsWith("ingredients") || path === "title") return 0;
+  if (path.startsWith("steps")) return 1;
+  return LAST_STEP;
+}
+
+type ClientIssue = { step: number; message: string; focusId?: string };
+
 export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
   const isEdit = Boolean(recipe);
   const [ingredients, setIngredients] = useState<IngredientRow[]>(() => toIngredientRows(recipe));
   const [steps, setSteps] = useState<StepRow[]>(() => toStepRows(recipe));
+  const [step, setStep] = useState(0);
+  const [clientError, setClientError] = useState<string | null>(null);
+
+  const titleRef = useRef<HTMLInputElement>(null);
 
   const [state, formAction, pending] = useActionState<RecipeFormState, FormData>(
     isEdit ? updateRecipeAction : createRecipeAction,
@@ -118,12 +153,140 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
     setSteps((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
+  const focusSoon = (id?: string) => {
+    if (!id) return;
+    setTimeout(() => {
+      const element = document.getElementById(id);
+      if (element) element.focus({ preventScroll: false });
+    }, 0);
+  };
+
+  const goTo = (index: number, focusId?: string) => {
+    setStep(Math.min(Math.max(index, 0), LAST_STEP));
+    setClientError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    focusSoon(focusId);
+  };
+
+  const showIssue = (issue: ClientIssue) => {
+    setStep(issue.step);
+    setClientError(issue.message);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    focusSoon(issue.focusId);
+  };
+
+  /** Client-side pre-flight so a hidden step can never block the save silently. */
+  const findIssue = (): ClientIssue | null => {
+    const title = titleRef.current?.value.trim() ?? "";
+    if (title === "") {
+      return { step: 0, message: he.validation.titleRequired, focusId: "title" };
+    }
+
+    const brokenIngredient = ingredients.findIndex(
+      (row) => row.name.trim() === "" && (row.quantity !== "" || row.unit !== "" || row.notes !== ""),
+    );
+    if (brokenIngredient !== -1) {
+      return {
+        step: 0,
+        message: he.validation.ingredientNameRequired,
+        focusId: `ingredient-name-${brokenIngredient}`,
+      };
+    }
+
+    const brokenStep = steps.findIndex(
+      (row) =>
+        row.text.trim() === "" &&
+        (row.durationMinutes !== "" || row.temperatureValue !== "" || row.notes !== ""),
+    );
+    if (brokenStep !== -1) {
+      return {
+        step: 1,
+        message: he.validation.stepTextRequired,
+        focusId: `step-text-${brokenStep}`,
+      };
+    }
+
+    return null;
+  };
+
+  const handleNext = () => {
+    const issue = findIssue();
+    // Only block moving on when the problem is in the step the user is leaving.
+    if (issue && issue.step === step) {
+      setClientError(issue.message);
+      focusSoon(issue.focusId);
+      return;
+    }
+    goTo(step + 1);
+  };
+
+  const serverIssueStep =
+    state && state.issues.length > 0 ? stepForPath(state.issues[0].path) : null;
+
   return (
-    <form action={formAction} className="flex flex-col gap-6">
+    <form
+      action={formAction}
+      noValidate
+      onSubmit={(event) => {
+        const issue = findIssue();
+        if (issue) {
+          event.preventDefault();
+          showIssue(issue);
+        }
+      }}
+      className="flex flex-col gap-5"
+    >
       {recipe ? <input type="hidden" name="id" value={recipe.id} /> : null}
       <input type="hidden" name="language" value={recipe?.language ?? "he"} />
       <input type="hidden" name="ingredients" value={JSON.stringify(toIngredientsPayload(ingredients))} />
       <input type="hidden" name="steps" value={JSON.stringify(toStepsPayload(steps))} />
+
+      <ol className="flex flex-wrap items-center gap-2" aria-label={he.form.stepsNavAria}>
+        {STEP_KEYS.map((key, index) => {
+          const done = index < step;
+          const active = index === step;
+          const count =
+            key === "ingredients" ? ingredients.length : key === "steps" ? steps.length : null;
+
+          return (
+            <li key={key} className="flex-1">
+              <button
+                type="button"
+                onClick={() => goTo(index)}
+                aria-current={active ? "step" : undefined}
+                className={cn(
+                  "flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors",
+                  active
+                    ? "border-accent bg-accent-soft font-medium text-accent"
+                    : done
+                      ? "border-line bg-surface text-ink hover:bg-paper"
+                      : "border-line bg-surface text-muted hover:bg-paper",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                    active ? "bg-accent text-white" : done ? "bg-success-soft text-success" : "bg-paper text-muted",
+                  )}
+                >
+                  {done ? "✓" : index + 1}
+                </span>
+                <span className="truncate">{STEP_LABELS[key]}</span>
+                {count !== null && count > 0 ? (
+                  <span className="text-xs text-muted">({count})</span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      {clientError ? (
+        <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
+          {clientError}
+        </p>
+      ) : null}
 
       {state ? (
         <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -135,17 +298,26 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
               ))}
             </ul>
           ) : null}
+          {serverIssueStep !== null && serverIssueStep !== step ? (
+            <button
+              type="button"
+              className="mt-2 text-xs font-medium underline underline-offset-2"
+              onClick={() => goTo(serverIssueStep)}
+            >
+              {he.form.goToStep}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
-      <section className="card flex flex-col gap-4 p-5">
-        <h2 className="section-title">{he.form.basics}</h2>
-
+      {/* Step 1 — name + ingredients */}
+      <section hidden={step !== 0} className="card flex flex-col gap-4 p-5">
         <div>
           <label className="label" htmlFor="title">
             {he.fields.title}
           </label>
           <input
+            ref={titleRef}
             id="title"
             name="title"
             className="field"
@@ -156,140 +328,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
           />
         </div>
 
-        <div>
-          <label className="label" htmlFor="description">
-            {he.fields.description}
-          </label>
-          <textarea
-            id="description"
-            name="description"
-            className="field min-h-20"
-            defaultValue={recipe?.description ?? ""}
-            maxLength={2000}
-          />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="status">
-              {he.fields.status}
-            </label>
-            <select
-              id="status"
-              name="status"
-              className="field"
-              defaultValue={recipe?.status ?? "READY"}
-            >
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {he.status[status]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="label" htmlFor="difficulty">
-              {he.fields.difficulty}
-            </label>
-            <select
-              id="difficulty"
-              name="difficulty"
-              className="field"
-              defaultValue={recipe?.difficulty ?? ""}
-            >
-              <option value="">{he.fields.notSet}</option>
-              {DIFFICULTY_OPTIONS.map((difficulty) => (
-                <option key={difficulty} value={difficulty}>
-                  {he.difficulty[difficulty]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="label" htmlFor="notes">
-            {he.fields.notes}
-          </label>
-          <textarea
-            id="notes"
-            name="notes"
-            className="field min-h-20"
-            defaultValue={recipe?.notes ?? ""}
-            placeholder={he.fields.notesPlaceholder}
-            maxLength={4000}
-          />
-        </div>
-      </section>
-
-      <section className="card flex flex-col gap-4 p-5">
-        <h2 className="section-title">{he.form.timing}</h2>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="label" htmlFor="prepTime">
-              {he.fields.prepTime}
-            </label>
-            <input
-              id="prepTime"
-              name="prepTime"
-              type="number"
-              min={0}
-              step={1}
-              className="field"
-              defaultValue={recipe?.prepTimeMinutes ?? ""}
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="cookTime">
-              {he.fields.cookTime}
-            </label>
-            <input
-              id="cookTime"
-              name="cookTime"
-              type="number"
-              min={0}
-              step={1}
-              className="field"
-              defaultValue={recipe?.cookTimeMinutes ?? ""}
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="totalTime">
-              {he.fields.totalTime}
-            </label>
-            <input
-              id="totalTime"
-              name="totalTime"
-              type="number"
-              min={0}
-              step={1}
-              className="field"
-              defaultValue={recipe?.totalTimeMinutes ?? ""}
-            />
-          </div>
-        </div>
-
-        <div className="sm:max-w-xs">
-          <label className="label" htmlFor="servings">
-            {he.fields.servings}
-          </label>
-          <input
-            id="servings"
-            name="servings"
-            type="text"
-            className="field"
-            defaultValue={recipe?.servingsText ?? recipe?.servings ?? ""}
-            placeholder="4"
-            maxLength={30}
-          />
-          <p className="hint">{he.fields.notSet}? משאירים ריק — לא ממציאים מספר.</p>
-        </div>
-      </section>
-
-      <section className="card flex flex-col gap-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
           <h2 className="section-title">{he.form.ingredients}</h2>
           <button
             type="button"
@@ -424,7 +463,8 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
         </ul>
       </section>
 
-      <section className="card flex flex-col gap-3 p-5">
+      {/* Step 2 — preparation steps */}
+      <section hidden={step !== 1} className="card flex flex-col gap-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="section-title">{he.form.steps}</h2>
           <button
@@ -447,10 +487,11 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
             {he.form.addStep}
           </button>
         </div>
+        <p className="hint">{he.form.stepsStepHint}</p>
 
         <ol className="flex flex-col gap-3">
-          {steps.map((step, index) => (
-            <li key={step.key} className="rounded-xl border border-line bg-paper/60 p-3">
+          {steps.map((stepRow, index) => (
+            <li key={stepRow.key} className="rounded-xl border border-line bg-paper/60 p-3">
               <div className="flex items-center justify-between gap-2 pb-2">
                 <span className="text-xs font-medium text-muted">{he.form.stepLabel(index + 1)}</span>
                 {steps.length > 1 ? (
@@ -472,7 +513,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                 <textarea
                   id={`step-text-${index}`}
                   className="field min-h-16"
-                  value={step.text}
+                  value={stepRow.text}
                   onChange={(event) => updateStep(index, { text: event.target.value })}
                   placeholder={he.fields.stepTextPlaceholder}
                   maxLength={2000}
@@ -490,7 +531,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                     min={0}
                     step={1}
                     className="field"
-                    value={step.durationMinutes}
+                    value={stepRow.durationMinutes}
                     onChange={(event) => updateStep(index, { durationMinutes: event.target.value })}
                   />
                 </div>
@@ -501,7 +542,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                   <input
                     id={`step-temp-${index}`}
                     className="field"
-                    value={step.temperatureValue}
+                    value={stepRow.temperatureValue}
                     onChange={(event) => updateStep(index, { temperatureValue: event.target.value })}
                     placeholder="180"
                     maxLength={20}
@@ -514,7 +555,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                   <input
                     id={`step-temp-unit-${index}`}
                     className="field"
-                    value={step.temperatureUnit}
+                    value={stepRow.temperatureUnit}
                     onChange={(event) => updateStep(index, { temperatureUnit: event.target.value })}
                     placeholder="°C"
                     maxLength={10}
@@ -526,33 +567,185 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
         </ol>
       </section>
 
-      <section className="card flex flex-col gap-4 p-5">
-        <h2 className="section-title">{he.form.source}</h2>
-        <div>
-          <label className="label" htmlFor="sourceUrl">
-            {he.fields.sourceUrl}
-          </label>
-          <input
-            id="sourceUrl"
-            name="sourceUrl"
-            type="url"
-            dir="ltr"
-            className="field text-start"
-            defaultValue={recipe?.sources[0]?.sourceUrl ?? ""}
-            placeholder={he.fields.sourceUrlPlaceholder}
-            maxLength={2000}
-          />
-          <p className="hint">{he.form.sourceHint}</p>
-        </div>
-      </section>
+      {/* Step 3 — everything optional */}
+      <div hidden={step !== 2} className="flex flex-col gap-4">
+        <p className="hint">{he.form.detailsHint}</p>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={pending}>
-          {pending ? he.form.saving : he.form.save}
-        </button>
-        <Link href={recipe ? `/recipes/${recipe.id}` : "/"} className="btn-ghost">
-          {he.form.cancel}
-        </Link>
+        <section className="card flex flex-col gap-4 p-5">
+          <h2 className="section-title">{he.form.basics}</h2>
+
+          <div>
+            <label className="label" htmlFor="description">
+              {he.fields.description}
+            </label>
+            <textarea
+              id="description"
+              name="description"
+              className="field min-h-20"
+              defaultValue={recipe?.description ?? ""}
+              maxLength={2000}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="status">
+                {he.fields.status}
+              </label>
+              <select id="status" name="status" className="field" defaultValue={recipe?.status ?? "READY"}>
+                {STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {he.status[status]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="label" htmlFor="difficulty">
+                {he.fields.difficulty}
+              </label>
+              <select
+                id="difficulty"
+                name="difficulty"
+                className="field"
+                defaultValue={recipe?.difficulty ?? ""}
+              >
+                <option value="">{he.fields.notSet}</option>
+                {DIFFICULTY_OPTIONS.map((difficulty) => (
+                  <option key={difficulty} value={difficulty}>
+                    {he.difficulty[difficulty]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="label" htmlFor="notes">
+              {he.fields.notes}
+            </label>
+            <textarea
+              id="notes"
+              name="notes"
+              className="field min-h-20"
+              defaultValue={recipe?.notes ?? ""}
+              placeholder={he.fields.notesPlaceholder}
+              maxLength={4000}
+            />
+          </div>
+        </section>
+
+        <section className="card flex flex-col gap-4 p-5">
+          <h2 className="section-title">{he.form.timing}</h2>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="label" htmlFor="prepTime">
+                {he.fields.prepTime}
+              </label>
+              <input
+                id="prepTime"
+                name="prepTime"
+                type="number"
+                min={0}
+                step={1}
+                className="field"
+                defaultValue={recipe?.prepTimeMinutes ?? ""}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="cookTime">
+                {he.fields.cookTime}
+              </label>
+              <input
+                id="cookTime"
+                name="cookTime"
+                type="number"
+                min={0}
+                step={1}
+                className="field"
+                defaultValue={recipe?.cookTimeMinutes ?? ""}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="totalTime">
+                {he.fields.totalTime}
+              </label>
+              <input
+                id="totalTime"
+                name="totalTime"
+                type="number"
+                min={0}
+                step={1}
+                className="field"
+                defaultValue={recipe?.totalTimeMinutes ?? ""}
+              />
+            </div>
+          </div>
+
+          <div className="sm:max-w-xs">
+            <label className="label" htmlFor="servings">
+              {he.fields.servings}
+            </label>
+            <input
+              id="servings"
+              name="servings"
+              type="text"
+              className="field"
+              defaultValue={recipe?.servingsText ?? recipe?.servings ?? ""}
+              placeholder="4"
+              maxLength={30}
+            />
+            <p className="hint">{he.form.servingsHint}</p>
+          </div>
+        </section>
+
+        <section className="card flex flex-col gap-4 p-5">
+          <h2 className="section-title">{he.form.source}</h2>
+          <div>
+            <label className="label" htmlFor="sourceUrl">
+              {he.fields.sourceUrl}
+            </label>
+            <input
+              id="sourceUrl"
+              name="sourceUrl"
+              type="url"
+              dir="ltr"
+              className="field text-start"
+              defaultValue={recipe?.sources[0]?.sourceUrl ?? ""}
+              placeholder={he.fields.sourceUrlPlaceholder}
+              maxLength={2000}
+            />
+            <p className="hint">{he.form.sourceHint}</p>
+          </div>
+        </section>
+      </div>
+
+      <div className="sticky bottom-0 z-10 rounded-xl border border-line bg-surface/95 px-3 py-2 shadow-sm backdrop-blur">
+        <div className="flex flex-wrap items-center gap-2">
+          {step > 0 ? (
+            <button type="button" className="btn-secondary" onClick={() => goTo(step - 1)} disabled={pending}>
+              {he.form.back}
+            </button>
+          ) : null}
+
+          <span className="text-xs text-muted">{he.form.stepCounter(step + 1, STEP_KEYS.length)}</span>
+
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            <Link href={recipe ? `/recipes/${recipe.id}` : "/"} className="btn-ghost">
+              {he.form.cancel}
+            </Link>
+            {step < LAST_STEP ? (
+              <button type="button" className="btn-secondary" onClick={handleNext} disabled={pending}>
+                {he.form.next}
+              </button>
+            ) : null}
+            <button type="submit" className="btn-primary" disabled={pending}>
+              {pending ? he.form.saving : he.form.save}
+            </button>
+          </div>
+        </div>
       </div>
     </form>
   );
