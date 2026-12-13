@@ -3,6 +3,7 @@ import Link from "next/link";
 import { he } from "@/lib/i18n/he";
 import type { RecipeSummaryDto } from "@/server/recipes/service";
 
+import { FavoriteButton } from "./favorite-button";
 import { OutcomeChip } from "./outcome-chip";
 
 export function RecipeCard({ recipe }: { recipe: RecipeSummaryDto }) {
@@ -46,6 +47,12 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummaryDto }) {
             <span>{he.difficulty[recipe.difficulty]}</span>
           </>
         ) : null}
+
+        <FavoriteButton
+          recipeId={recipe.id}
+          isFavorite={recipe.isFavorite}
+          className="ms-auto -me-1 -my-1"
+        />
       </div>
     </li>
   );

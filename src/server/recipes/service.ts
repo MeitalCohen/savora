@@ -83,6 +83,8 @@ export type OutcomeSummary = {
 export type RecipeSummaryDto = OutcomeSummary & {
   id: string;
   title: string;
+  /** Starred for quick access. */
+  isFavorite: boolean;
   description: string | null;
   status: RecipeStatus;
   difficulty: Difficulty | null;
@@ -108,6 +110,7 @@ export type RecipeDetailDto = RecipeSummaryDto & {
 const listSelect = {
   id: true,
   title: true,
+  isFavorite: true,
   description: true,
   status: true,
   difficulty: true,
@@ -197,6 +200,7 @@ export async function listRecipes(ownerId: string, query: LibraryQuery): Promise
             ],
           }
         : {}),
+      ...(query.favorites ? { isFavorite: true } : {}),
     },
     select: listSelect,
   });
@@ -211,6 +215,12 @@ function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]):
   const sorted = [...recipes];
 
   switch (sort) {
+    case "favorites":
+      sorted.sort((a, b) => {
+        if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      });
+      break;
     case "title":
       sorted.sort((a, b) => a.title.localeCompare(b.title, "he"));
       break;
@@ -304,6 +314,19 @@ export async function updateRecipe(
   ]);
 }
 
+/** Star / unstar a recipe. Scoped by owner, so it is a no-op for someone else's recipe. */
+export async function setRecipeFavorite(
+  ownerId: string,
+  id: string,
+  isFavorite: boolean,
+): Promise<boolean> {
+  const result = await prisma.recipe.updateMany({
+    where: { id, ownerId },
+    data: { isFavorite },
+  });
+  return result.count > 0;
+}
+
 export async function deleteRecipe(ownerId: string, id: string): Promise<boolean> {
   const result = await prisma.recipe.deleteMany({ where: { id, ownerId } });
   return result.count > 0;
@@ -339,6 +362,7 @@ function toSummary(row: ListRow): RecipeSummaryDto {
   return {
     id: row.id,
     title: row.title,
+    isFavorite: row.isFavorite,
     description: row.description,
     status: row.status,
     difficulty: row.difficulty,
@@ -358,6 +382,7 @@ function toDetail(row: DetailRow): RecipeDetailDto {
   return {
     id: row.id,
     title: row.title,
+    isFavorite: row.isFavorite,
     description: row.description,
     language: row.language,
     status: row.status,

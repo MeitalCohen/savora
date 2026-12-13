@@ -136,17 +136,33 @@ describe("parseCookingAttemptFormData", () => {
 
 describe("parseLibraryQuery", () => {
   it("applies defaults and falls back on junk values", () => {
-    expect(parseLibraryQuery({})).toEqual({ q: "", outcome: "all", sort: "newest" });
+    expect(parseLibraryQuery({})).toEqual({
+      q: "",
+      outcome: "all",
+      sort: "newest",
+      favorites: false,
+    });
     expect(parseLibraryQuery({ outcome: "bogus", sort: "bogus" })).toEqual({
       q: "",
       outcome: "all",
       sort: "newest",
+      favorites: false,
     });
     expect(parseLibraryQuery({ q: ["עוגה", "בר"], outcome: ["successful"] })).toEqual({
       q: "עוגה",
       outcome: "successful",
       sort: "newest",
+      favorites: false,
     });
+  });
+
+  it("reads the favorites filter from the query string", () => {
+    expect(parseLibraryQuery({ favorites: "1" }).favorites).toBe(true);
+    expect(parseLibraryQuery({ favorites: "true" }).favorites).toBe(true);
+    expect(parseLibraryQuery({ favorites: "0" }).favorites).toBe(false);
+    expect(parseLibraryQuery({ favorites: "nonsense" }).favorites).toBe(false);
+    expect(parseLibraryQuery({ favorites: ["1", "0"] }).favorites).toBe(true);
+    expect(parseLibraryQuery({}).favorites).toBe(false);
   });
 });
 

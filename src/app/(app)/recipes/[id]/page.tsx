@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { CookedForm } from "@/components/cooked-form";
 import { DeleteRecipeButton } from "@/components/delete-recipe-button";
+import { FavoriteButton } from "@/components/favorite-button";
 import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
 import { formatDate, todayDateInput } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
@@ -105,6 +106,7 @@ export default async function RecipePage({ params }: PageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
           <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
             {he.recipe.edit}
           </Link>

@@ -24,8 +24,9 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
     countRecipes(user.id),
   ]);
 
-  const hasFilters = query.q !== "" || query.outcome !== "all";
+  const hasFilters = query.q !== "" || query.outcome !== "all" || query.favorites;
   const isLibraryEmpty = totalRecipes === 0;
+  const favoritesEmpty = query.favorites && recipes.length === 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -39,7 +40,14 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
         </Link>
       </header>
 
-      <form method="get" className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
+      {/* Keyed by the active query: these inputs are uncontrolled, so without a remount a
+          client-side navigation (e.g. the ★ nav shortcut) would keep stale values visible
+          while the list below is already filtered. */}
+      <form
+        key={`${query.q}|${query.outcome}|${query.sort}|${query.favorites}`}
+        method="get"
+        className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end"
+      >
         <div className="min-w-0 flex-1">
           <label className="label" htmlFor="q">
             {he.library.searchLabel}
@@ -81,6 +89,20 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
           </select>
         </div>
 
+        <label className="flex items-center gap-2 pb-2 text-sm text-ink" htmlFor="favorites">
+          <input
+            id="favorites"
+            name="favorites"
+            type="checkbox"
+            value="1"
+            defaultChecked={query.favorites}
+            className="size-4 accent-[--color-accent]"
+          />
+          <span>
+            <span aria-hidden="true">★</span> {he.favorite.onlyFavorites}
+          </span>
+        </label>
+
         <div className="flex items-center gap-2">
           <button type="submit" className="btn-primary">
             {he.library.searchSubmit}
@@ -102,12 +124,24 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
       ) : (
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
           <h2 className="text-lg font-semibold text-ink">
-            {isLibraryEmpty && !hasFilters ? he.library.emptyTitle : he.library.noResultsTitle}
+            {favoritesEmpty
+              ? he.favorite.emptyTitle
+              : isLibraryEmpty && !hasFilters
+                ? he.library.emptyTitle
+                : he.library.noResultsTitle}
           </h2>
           <p className="max-w-md text-sm text-muted">
-            {isLibraryEmpty && !hasFilters ? he.library.emptyBody : he.library.noResultsBody}
+            {favoritesEmpty
+              ? he.favorite.emptyBody
+              : isLibraryEmpty && !hasFilters
+                ? he.library.emptyBody
+                : he.library.noResultsBody}
           </p>
-          {isLibraryEmpty && !hasFilters ? (
+          {favoritesEmpty ? (
+            <Link href="/" className="btn-secondary mt-2">
+              {he.library.clearSearch}
+            </Link>
+          ) : isLibraryEmpty && !hasFilters ? (
             <Link href="/recipes/new" className="btn-primary mt-2">
               {he.library.emptyAction}
             </Link>

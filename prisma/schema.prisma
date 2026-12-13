@@ -72,6 +72,8 @@ model Recipe {
   servingsText     String?
   difficulty       Difficulty?
   notes            String?
+  /// Quick access: favorites sort first in the library and have their own filter.
+  isFavorite       Boolean     @default(false)
 
   /// Raw extraction output kept separate from user edits (provenance / audit trail).
   extractionJson String?
@@ -87,6 +89,7 @@ model Recipe {
 
   @@index([ownerId, updatedAt])
   @@index([ownerId, status])
+  @@index([ownerId, isFavorite])
 }
 
 model Ingredient {

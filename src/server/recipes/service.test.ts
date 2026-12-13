@@ -10,6 +10,7 @@ import {
   getRecipe,
   listRecipes,
   platformFromUrl,
+  setRecipeFavorite,
   summarizeAttempts,
   updateRecipe,
 } from "./service";
@@ -404,5 +405,77 @@ describe("platformFromUrl", () => {
     expect(platformFromUrl("https://Example.COM/path")).toBe("example.com");
     expect(platformFromUrl("")).toBe("manual");
     expect(platformFromUrl("nonsense")).toBe("manual");
+  });
+});
+
+describe("favorites", () => {
+  it("stars and unstars a recipe and exposes it in both DTOs", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(ownerId, recipeValues({ fields: { title: "מועדף" } }));
+
+    expect((await getRecipe(ownerId, recipeId))?.isFavorite).toBe(false);
+
+    expect(await setRecipeFavorite(ownerId, recipeId, true)).toBe(true);
+    expect((await getRecipe(ownerId, recipeId))?.isFavorite).toBe(true);
+
+    const [summary] = await listRecipes(ownerId, libraryQuery());
+    expect(summary.isFavorite).toBe(true);
+
+    expect(await setRecipeFavorite(ownerId, recipeId, false)).toBe(true);
+    expect((await getRecipe(ownerId, recipeId))?.isFavorite).toBe(false);
+  });
+
+  it("filters the library down to favorites only", async () => {
+    const ownerId = await createUser("meital");
+    const starred = await createRecipe(ownerId, recipeValues({ fields: { title: "מועדף" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "רגיל" } }));
+    await setRecipeFavorite(ownerId, starred, true);
+
+    const favorites = await listRecipes(ownerId, libraryQuery({ favorites: true }));
+    expect(favorites.map((recipe) => recipe.title)).toEqual(["מועדף"]);
+
+    const all = await listRecipes(ownerId, libraryQuery());
+    expect(all).toHaveLength(2);
+  });
+
+  it("puts favorites first with the dedicated sort", async () => {
+    const ownerId = await createUser("meital");
+    const older = await createRecipe(ownerId, recipeValues({ fields: { title: "ותיק" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "חדש" } }));
+    await setRecipeFavorite(ownerId, older, true);
+
+    const byNewest = await listRecipes(ownerId, libraryQuery({ sort: "newest" }));
+    expect(byNewest.map((recipe) => recipe.title)).toEqual(["חדש", "ותיק"]);
+
+    const favoritesFirst = await listRecipes(ownerId, libraryQuery({ sort: "favorites" }));
+    expect(favoritesFirst.map((recipe) => recipe.title)).toEqual(["ותיק", "חדש"]);
+  });
+
+  it("combines the favorites filter with search and outcome filters", async () => {
+    const ownerId = await createUser("meital");
+    const cake = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגת שוקולד" }, ingredients: [{ name: "קקאו" }] }),
+    );
+    await createRecipe(ownerId, recipeValues({ fields: { title: "עוגת גבינה" } }));
+    await setRecipeFavorite(ownerId, cake, true);
+
+    const found = await listRecipes(ownerId, libraryQuery({ favorites: true, q: "שוקולד" }));
+    expect(found.map((recipe) => recipe.title)).toEqual(["עוגת שוקולד"]);
+
+    const notTriedFavorites = await listRecipes(
+      ownerId,
+      libraryQuery({ favorites: true, outcome: "notTried" }),
+    );
+    expect(notTriedFavorites.map((recipe) => recipe.title)).toEqual(["עוגת שוקולד"]);
+  });
+
+  it("refuses to star another owner's recipe", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const recipeId = await createRecipe(ownerId, recipeValues());
+
+    expect(await setRecipeFavorite(strangerId, recipeId, true)).toBe(false);
+    expect((await getRecipe(ownerId, recipeId))?.isFavorite).toBe(false);
   });
 });

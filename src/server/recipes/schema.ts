@@ -15,7 +15,7 @@ export const DIFFICULTIES = ["EASY", "MEDIUM", "HARD"] as const;
 export const CONFIDENCES = ["HIGH", "MEDIUM", "LOW"] as const;
 export const COOKING_OUTCOMES = ["SUCCESSFUL", "UNSUCCESSFUL", "MIXED", "NOT_RATED"] as const;
 export const OUTCOME_FILTERS = ["all", "successful", "unsuccessful", "notTried"] as const;
-export const SORT_OPTIONS = ["newest", "recentlyCooked", "title"] as const;
+export const SORT_OPTIONS = ["newest", "recentlyCooked", "title", "favorites"] as const;
 
 export type RecipeStatusValue = (typeof RECIPE_STATUSES)[number];
 export type DifficultyValue = (typeof DIFFICULTIES)[number];
@@ -109,6 +109,12 @@ export const libraryQuerySchema = z.object({
   q: z.string().trim().max(200).default(""),
   outcome: z.enum(OUTCOME_FILTERS).default("all"),
   sort: z.enum(SORT_OPTIONS).default("newest"),
+  /** "1"/"true" -> only favorites. */
+  favorites: z
+    .string()
+    .trim()
+    .default("")
+    .transform((value) => value === "1" || value.toLowerCase() === "true"),
 });
 
 export type LibraryQuery = z.infer<typeof libraryQuerySchema>;
@@ -201,6 +207,7 @@ export function parseLibraryQuery(params: {
   q?: string | string[];
   outcome?: string | string[];
   sort?: string | string[];
+  favorites?: string | string[];
 }): LibraryQuery {
   const first = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
@@ -208,6 +215,8 @@ export function parseLibraryQuery(params: {
   // Tolerant by design: a hand-edited or stale URL must not 500 the library page.
   const rawOutcome = first(params.outcome);
   const rawSort = first(params.sort);
+
+  const rawFavorites = (first(params.favorites) ?? "").trim().toLowerCase();
 
   return {
     q: (first(params.q) ?? "").trim().slice(0, 200),
@@ -217,6 +226,7 @@ export function parseLibraryQuery(params: {
     sort: SORT_OPTIONS.includes(rawSort as SortOptionValue)
       ? (rawSort as SortOptionValue)
       : "newest",
+    favorites: rawFavorites === "1" || rawFavorites === "true",
   };
 }
 

@@ -36,6 +36,12 @@ export const he = {
     searchSubmit: "חיפוש",
     clearSearch: "ניקוי",
     filterLabel: "סינון לפי תוצאה",
+    sort: {
+      newest: "לפי הוספה",
+      recentlyCooked: "לפי בישול אחרון",
+      title: "לפי שם",
+      favorites: "מועדפים תחילה",
+    },
     filter: {
       all: "הכול",
       successful: "הצליח",
@@ -43,16 +49,20 @@ export const he = {
       notTried: "עוד לא ניסינו",
     },
     sortLabel: "מיון",
-    sort: {
-      newest: "לפי הוספה",
-      recentlyCooked: "לפי בישול אחרון",
-      title: "לפי שם",
-    },
     emptyTitle: "עוד אין מתכונים כאן",
     emptyBody: "אפשר להוסיף מתכון ידנית, וברגע שתהיה תמיכה בייבוא מקישורים הוא יופיע גם כאן.",
     emptyAction: "הוספת מתכון ראשון",
     noResultsTitle: "לא נמצאו מתכונים",
     noResultsBody: "אפשר לנסות חיפוש אחר או לנקות את הסינון.",
+  },
+  favorite: {
+    add: "הוספה למועדפים",
+    remove: "הסרה מהמועדפים",
+    onlyFavorites: "רק מועדפים",
+    nav: "מועדפים",
+    emptyTitle: "עוד אין מועדפים",
+    emptyBody: "לוחצים על הכוכב בכרטיס של מתכון כדי שיופיע כאן, ותמיד יהיה בקליק אחד.",
+    saved: "נשמר במועדפים",
   },
   card: {
     neverCooked: "עוד לא בושל",

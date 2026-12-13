@@ -12,7 +12,13 @@ import {
   parseRecipeFormData,
   type ValidationIssue,
 } from "./schema";
-import { addCookingAttempt, createRecipe, deleteRecipe, updateRecipe } from "./service";
+import {
+  addCookingAttempt,
+  createRecipe,
+  deleteRecipe,
+  setRecipeFavorite,
+  updateRecipe,
+} from "./service";
 
 export type RecipeFormState = { message: string; issues: ValidationIssue[] } | null;
 
@@ -61,6 +67,21 @@ export async function updateRecipeAction(
   revalidatePath("/");
   revalidatePath(`/recipes/${recipeId}`);
   redirect(`/recipes/${recipeId}`);
+}
+
+/** Star / unstar from the library cards or the recipe page. Stays on the page. */
+export async function toggleFavoriteAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const recipeId = formData.get("id");
+  const next = formData.get("next");
+
+  if (typeof recipeId !== "string" || recipeId === "" || (next !== "0" && next !== "1")) return;
+
+  const updated = await setRecipeFavorite(user.id, recipeId, next === "1");
+  if (!updated) return;
+
+  revalidatePath("/");
+  revalidatePath(`/recipes/${recipeId}`);
 }
 
 export async function deleteRecipeAction(formData: FormData): Promise<void> {

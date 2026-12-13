@@ -26,6 +26,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/" className="btn-ghost">
               {he.nav.library}
             </Link>
+            <Link href="/?favorites=1" className="btn-ghost" title={he.favorite.onlyFavorites}>
+              <span aria-hidden="true">★</span> {he.favorite.nav}
+            </Link>
             <Link href="/import" className="btn-ghost">
               {he.nav.importRecipe}
             </Link>

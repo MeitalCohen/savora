@@ -19,7 +19,10 @@ Facebook, so import channels and source adapters can be layered on without rewri
 
 - Single-user login (scrypt password hash + signed, httpOnly session cookie).
 - **Library**: search by recipe title *and* ingredient, filter by cooking outcome
-  (successful / unsuccessful / not tried yet), sort by newest, recently cooked, or title.
+  (successful / unsuccessful / not tried yet), filter to favorites, sort by newest, recently
+  cooked, title, or favorites-first.
+- **Favorites**: a ★ on every recipe card and on the recipe page stars a recipe instantly
+  (optimistic, no reload); `★ מועדפים` in the nav is a one-click shortcut to just those.
 - **Recipe page**: ingredients with quantities and units, ordered preparation steps, times,
   servings, difficulty, notes, original source links.
 - **Manual entry + editor**: add, edit, and delete recipes; per-ingredient quantity wording,
@@ -173,6 +176,9 @@ Rules encoded in the schema and services:
   unambiguous value is additionally parsed into a decimal ("3/4" → `0.75` + original text). Same
   idea for servings (`servings` + `servingsText`).
 - Ingredients and steps keep an explicit `position`; order is data, not insertion luck.
+- `Recipe.isFavorite` is a per-recipe flag (owner-scoped like everything else) with an index on
+  `(ownerId, isFavorite)`; favorites are filterable and sortable, but never move a recipe out of
+  its normal sort unless you ask for the favorites sort.
 - Cooking outcome lives on `CookingAttempt`, never as a boolean on `Recipe`. The "latest
   outcome" is derived on read.
 - `RecipeSource` keeps the original URL, platform, source type, access status, and retrieval
@@ -272,7 +278,7 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-169 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+175 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -292,6 +298,8 @@ migrations, and cover:
   idempotent reprocessing, `NO_STRUCTURED_RECIPE`, blocked redirects, HTTP errors, and
   re-validation of a URL that was stored without going through the API,
 - ownership scoping for import jobs,
+- favorites: starring/unstarring, the favorites filter (alone and combined with search and
+  outcome filters), favorites-first sorting, and refusing to star another owner's recipe,
 - Facebook imports: a public reel caption → 15-ingredient draft with `VIDEO` + reel id provenance, a
   login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption → verbatim caption in the
   notes with a warning, and a caption link → `LINK_FROM_CAPTION` import.
