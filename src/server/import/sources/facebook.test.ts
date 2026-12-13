@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { FetchResponseLike } from "../fetcher";
 import type { SourceContent } from "./types";
 import {
+  accountHandleFromUrl,
   classifyFacebookUrl,
   extractCaptionLinks,
   extractFacebookCaption,
+  extractOwnerName,
   fetchFacebookSource,
   isFacebookUrl,
 } from "./facebook";
@@ -117,7 +119,7 @@ describe("extractFacebookCaption", () => {
       jsonTexts: [full],
     });
 
-    const result = extractFacebookCaption(html, "https://www.facebook.com/reel/1");
+    const result = extractFacebookCaption(html);
     expect(result.caption).toBe(full);
     expect(result.caption).toContain("Instructions:");
     expect(result.candidateCount).toBeGreaterThan(0);
@@ -146,16 +148,15 @@ describe("extractFacebookCaption", () => {
     const caption = "Salmon Zucchini Roll Recipe\nIngredients:\n- zucchini\nInstructions:\n1. Roll.\n\n#reelsfood | Sofiaa Foodie";
     const html = facebookHtml({ jsonTexts: [caption] });
 
-    const result = extractFacebookCaption(html, "https://www.facebook.com/100085685497051/videos/1002146526124839/");
+    const result = extractFacebookCaption(html);
     expect(result.author).toBe("Sofiaa Foodie");
     expect(result.caption).not.toContain("Sofiaa Foodie");
     expect(result.caption).toContain("Instructions:");
   });
 
-  it("falls back to the page handle from the URL for the author", () => {
+  it("has no author of its own when the caption carries no credit", () => {
     const html = facebookHtml({ jsonTexts: ["מצרכים:\n2 כוסות קמח\nאופן הכנה: לערבב ולאפות"] });
-    const result = extractFacebookCaption(html, "https://www.facebook.com/rubimichael2/videos/1219727379866492/");
-    expect(result.author).toBe("rubimichael2");
+    expect(extractFacebookCaption(html).author).toBeNull();
   });
 
   it("decodes HTML entities and JSON escapes", () => {
@@ -212,5 +213,38 @@ describe("fetchFacebookSource", () => {
 
     expect(content.accessStatus).toBe("PARTIAL");
     expect(content.text).toBe("");
+  });
+});
+
+describe("facebook author resolution", () => {
+  it("reads the real author name from the page's owner JSON", () => {
+    const html = `{"require":[{"owner":{"__typename":"User","id":"100054583351382","name":"שמעון וקנין"}}]}`;
+    expect(extractOwnerName(html)).toBe("שמעון וקנין");
+  });
+
+  it("returns null when there is no owner block", () => {
+    expect(extractOwnerName("<html></html>")).toBeNull();
+    expect(extractOwnerName('{"owner":{"__typename":"User","id":"1"}}')).toBeNull();
+  });
+
+  it("derives the account handle from a page video URL", () => {
+    expect(
+      accountHandleFromUrl("https://www.facebook.com/rubimichael2/videos/1219727379866492/"),
+    ).toBe("rubimichael2");
+    expect(accountHandleFromUrl("https://www.facebook.com/reel/2235307077343513")).toBeNull();
+  });
+
+  it("prefers the page owner name over the URL handle", async () => {
+    const html =
+      `<!doctype html><html><head><meta property="og:title" content="מצרכים: 2 כוסות קמח" />` +
+      `<script>{"owner":{"__typename":"User","id":"1","name":"שמעון וקנין"}}</script>` +
+      `<script>{"node":{"text":"מצרכים:\n2 כוסות קמח\nאופן הכנה:\nלערבב ולאפות"}}</script></head></html>`;
+
+    const content = await fetchFacebookSource(
+      "https://www.facebook.com/rubimichael2/videos/1219727379866492/",
+      { fetchImpl: async () => htmlResponse(html) },
+    );
+
+    expect(content.author).toBe("שמעון וקנין");
   });
 });

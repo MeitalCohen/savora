@@ -111,3 +111,34 @@ edited later, matching the brief's "store the raw extraction separately" rule.
 - Out of scope for now, explicitly: comments, private/friends-only posts, Graph API, video
   transcription (Phase 7), and any `robots.txt`/rate-limit policy beyond the pipeline's normal bounds
   (single-user, one page per request, honest user agent).
+
+### D6 — Comment recipes: paste, not scrape (verified limitation)
+
+A recipe frequently lives in a comment or a nested reply (usually the video author replying with the
+ingredients), not in the caption. Before building anything, the public surfaces were tested against a
+real reel:
+
+| Surface | Result |
+| --- | --- |
+| `facebook.com/reel/<id>` HTML | no comment bodies; only `feedback.if_viewer_can_see_comments` (a permission node) |
+| `mbasic.facebook.com/reel/<id>` | 302 → `login/?next=…` |
+| `plugins/comments.php?href=…` | redirects to `plugins/feedback.php`, returns a JS shell (20 KB, no text) |
+| `plugins/post.php?href=…` | JS shell, no text |
+
+Comment bodies are therefore **not readable without an authorized API**, and per D1 this project does
+not automate a logged-in session. What was built instead:
+
+- **Paste-from-Facebook import** on `/import`: the user copies the author's comment (nested replies
+  work identically — it is just text) and pastes it. The same deterministic caption parser runs, so
+  `מצרכים` / `אופן הכנה` sections become ingredients and steps, and unparsable text is kept verbatim
+  in the draft notes rather than guessed at.
+- Provenance is honest: `RecipeSource.sourceType = COMMENT`, the post URL when supplied,
+  `platform = facebook.com`, and `extractionJson.method = "PASTED_COMMENT"` with the text excerpt.
+- **Real post author** is now captured from the page JSON (`"owner":{…,"name":"…"}`) — previously a
+  reel's author was `null` because the URL carries no handle. This matters for the "same author as the
+  video" rule.
+
+If automatic comment reading is ever required, the supported route is the Graph API: a Page access
+token from someone who manages the Page plus `pages_read_user_content` (per Meta's Page Feed docs),
+and then a comment source that matches `comment.authorId` to the post `owner.id`. For a personal
+profile's reel there is no API path at all, so paste remains the fallback either way.

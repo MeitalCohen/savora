@@ -43,7 +43,9 @@ Facebook, so import channels and source adapters can be layered on without rewri
   draft with title, description, servings, times, ingredients, and steps extracted from
   Schema.org data — plus provenance (source URL, page title, author).
 - **Import from Facebook**: paste a public post/reel/video link and get a draft from its caption —
-  no login involved, with the post/reel id and author kept for provenance.
+  no login involved, with the post/reel id and author (read from the page JSON) kept for provenance.
+- **Import from a comment**: when the recipe is in a comment or nested reply, paste the text — same
+  parser, and the post URL is stored as a `COMMENT` source.
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
   "missing information" banner instead of being guessed. That applies equally to imports.
 
@@ -254,11 +256,25 @@ What it does **not** do, deliberately:
 - **No login, no credentials, no session/cookie automation.** Private or friends-only posts return
   `CAPTION_UNAVAILABLE` and the UI asks you to paste the text or add the recipe manually. (Rationale,
   including the Graph API alternative for Pages you administer: [ADR 0003](docs/adr/0003-facebook-adapter.md).)
-- **Comments are not read.** A recipe that lives in a comment needs the paste fallback (or the Graph API).
+- **Comments are not read automatically** (they are login-walled; see ADR 0003). A recipe that lives
+  in a comment uses the paste path on `/import`, or the Graph API with a Page you administer.
 - **Free-form captions** with no headings do not become structured recipes yet — you get the caption
   verbatim in the draft notes plus a `no_sections_detected` flag. That is the AI stage.
 - One useful escape hatch exists: if the caption contains a link to the recipe page and has no sections,
   the pipeline follows that link and imports the page's Schema.org data (`LINK_FROM_CAPTION`).
+
+### Recipe is in the comments? Paste it
+
+Recipe text often sits in a comment (or a nested reply) rather than the caption. Facebook does **not**
+serve comment bodies to anonymous clients — verified: `mbasic` redirects to login, the public comments
+plugin returns a JS shell, and the post JSON only carries a `if_viewer_can_see_comments` permission
+node. So the import page offers a **paste** path:
+
+- copy the author's comment, paste it into "המתכון בתגובות? מדביקים אותו כאן";
+- the same deterministic parser turns `מצרכים` / `אופן הכנה` into ingredients and steps (nested replies
+  work identically — it is just text);
+- optionally add the post URL, which is stored as a `COMMENT` source of that post;
+- anything unparsable is kept verbatim in the draft notes, never invented.
 
 ### How a job survives a restart
 
@@ -295,7 +311,7 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-192 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+205 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -311,6 +327,8 @@ migrations, and cover:
 - **ownership isolation**: another user cannot read, update, or delete, and cannot attach a
   cooking attempt,
 - cascade deletion of ingredients, steps, sources, and attempts,
+- pasted-comment imports: 15-ingredient draft with a `COMMENT` source, no-URL variant, unparsable
+  text kept in the notes, short-text and invalid-URL rejection, and English text,
 - the full import pipeline: draft creation from Schema.org HTML, provenance, job evidence,
   idempotent reprocessing, `NO_STRUCTURED_RECIPE`, blocked redirects, HTTP errors, and
   re-validation of a URL that was stored without going through the API,

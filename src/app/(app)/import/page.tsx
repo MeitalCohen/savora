@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ImportForm } from "@/components/import-form";
+import { ImportPasteForm } from "@/components/import-paste-form";
 import { ImportStatusChip } from "@/components/import-status-chip";
 import { formatDate } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
@@ -26,6 +27,8 @@ export default async function ImportPage() {
       </p>
 
       <ImportForm />
+
+      <ImportPasteForm />
 
       {recent.length > 0 ? (
         <section className="card flex flex-col gap-2 p-5">

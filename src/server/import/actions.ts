@@ -7,10 +7,12 @@ import { after } from "next/server";
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
 
+import { importPastedRecipe } from "./pasted";
 import { processImportJob } from "./pipeline";
 import { getImportJob, submitImport } from "./service";
 
 export type ImportFormState = { message: string } | null;
+export type PasteFormState = { message: string } | null;
 
 /**
  * `after()` keeps the response fast, but it is best-effort: if the process dies, the job stays
@@ -47,6 +49,33 @@ export async function submitImportAction(
   scheduleProcessing(result.jobId);
   revalidatePath("/import");
   redirect(`/import/${result.jobId}`);
+}
+
+/**
+ * Import from pasted text (the fallback for recipes that live in Facebook comments and nested
+ * replies, which cannot be fetched without an authorized API).
+ */
+export async function submitPastedTextAction(
+  _previousState: PasteFormState,
+  formData: FormData,
+): Promise<PasteFormState> {
+  const user = await requireUser();
+
+  const text = formData.get("text");
+  const sourceUrl = formData.get("sourceUrl");
+
+  if (typeof text !== "string") return { message: he.import.pasteTooShort };
+
+  const result = await importPastedRecipe({
+    ownerId: user.id,
+    text,
+    sourceUrl: typeof sourceUrl === "string" ? sourceUrl : "",
+  });
+
+  if (!result.ok) return { message: result.message };
+
+  revalidatePath("/");
+  redirect(`/recipes/${result.recipeId}`);
 }
 
 export async function retryImportAction(formData: FormData): Promise<void> {

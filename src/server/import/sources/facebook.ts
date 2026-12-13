@@ -85,7 +85,7 @@ export type FacebookCaption = {
  * whole caption, so all candidates are decoded, cleaned, and ranked — recipe-looking first,
  * then longest. This ordering matters: a page can embed captions of *related* posts too.
  */
-export function extractFacebookCaption(html: string, sourceUrl?: string): FacebookCaption {
+export function extractFacebookCaption(html: string): FacebookCaption {
   const candidates: string[] = [];
 
   const pushMeta = (property: string) => {
@@ -120,7 +120,7 @@ export function extractFacebookCaption(html: string, sourceUrl?: string): Facebo
     .sort((a, b) => b.recipeish - a.recipeish || b.length - a.length)[0];
 
   const caption = best?.caption ?? "";
-  const author = extractAuthor(caption, sourceUrl);
+  const author = extractAuthor(caption);
 
   return {
     caption: stripAuthorSuffix(caption),
@@ -155,13 +155,28 @@ function stripAuthorSuffix(caption: string): string {
   return caption.slice(0, caption.length - match[0].length).trim();
 }
 
-function extractAuthor(caption: string, sourceUrl?: string): string | null {
+/** A trailing " | Author Name" credit inside the caption, if present. */
+function extractAuthor(caption: string): string | null {
   const suffix = caption.match(/\s\|\s([^|\n]{2,60})\s*$/);
   if (suffix && !RECIPE_MARKERS.test(suffix[1])) return suffix[1].trim();
+  return null;
+}
 
-  if (!sourceUrl) return null;
+/**
+ * The page embeds the post owner as JSON, e.g. `"owner":{"__typename":"User","id":"…","name":"…"}`.
+ * For reels this is the only place the real author name appears (the URL has no handle).
+ */
+export function extractOwnerName(html: string): string | null {
+  const match = html.match(/"owner":\{[^{}]{0,300}?"name":"((?:[^"\\]|\\.){1,80})"/);
+  if (!match) return null;
+
+  const name = decodeJsonEscapes(decodeHtmlEntities(match[1])).trim();
+  return name === "" ? null : name;
+}
+
+/** /<page>/videos/… and /<page>/posts/… carry the account handle. */
+export function accountHandleFromUrl(sourceUrl: string): string | null {
   try {
-    // /<page>/videos/... and /<page>/posts/... carry the account handle.
     const match = new URL(sourceUrl).pathname.match(/^\/([A-Za-z0-9._-]{2,50})\/(?:videos|posts|photos)\//);
     return match ? match[1] : null;
   } catch {
@@ -198,7 +213,11 @@ export async function fetchFacebookSource(
   const parsedUrl = new URL(finalUrl);
 
   const { sourceType, externalId } = classifyFacebookUrl(parsedUrl);
-  const { caption, author } = extractFacebookCaption(page.html, finalUrl);
+  const extracted = extractFacebookCaption(page.html);
+  const caption = extracted.caption;
+  // Prefer the author credit in the caption, then the post owner from the page JSON, then the
+  // handle in the URL (reels have none).
+  const author = extracted.author ?? extractOwnerName(page.html) ?? accountHandleFromUrl(finalUrl);
 
   const accessStatus: AccessStatus = caption.length >= 30 ? "SUCCESS" : "PARTIAL";
 
