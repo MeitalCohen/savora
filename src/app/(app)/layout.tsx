@@ -26,6 +26,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/" className="btn-ghost">
               {he.nav.library}
             </Link>
+            <Link href="/import" className="btn-ghost">
+              {he.nav.importRecipe}
+            </Link>
             <Link href="/recipes/new" className="btn-primary">
               {he.nav.newRecipe}
             </Link>

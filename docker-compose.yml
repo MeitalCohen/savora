@@ -4,11 +4,13 @@
 #   docker compose up -d --build
 #   docker compose exec app npx prisma db seed   # first run only: creates the account
 #
-# The SQLite database lives in the named volume `recipe-data`, so rebuilding the image
-# never touches recipe data.
+# Two processes share one SQLite file in the `recipe-data` volume:
+#   app    - website; also starts imports in-process right after submission
+#   worker - recovery loop for imports interrupted by a restart or crash
 services:
   app:
     build: .
+    image: recipe-library:local
     container_name: recipe-library
     restart: unless-stopped
     ports:
@@ -27,6 +29,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  worker:
+    image: recipe-library:local
+    container_name: recipe-library-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: file:/data/recipe-library.db
+      NODE_ENV: production
+      WORKER_POLL_INTERVAL_MS: "2000"
+      WORKER_STALE_AFTER_MS: "120000"
+    volumes:
+      - recipe-data:/data
+    # Wait for the app to finish `prisma migrate deploy` before polling the same database.
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["npx", "tsx", "scripts/worker.ts"]
 
 volumes:
   recipe-data:

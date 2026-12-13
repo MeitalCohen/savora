@@ -112,6 +112,19 @@ export default async function RecipePage({ params }: PageProps) {
         </div>
       </header>
 
+      {recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW" ? (
+        <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent">
+          <p className="font-medium">{he.recipe.draftNoticeTitle}</p>
+          <p className="mt-0.5 text-xs leading-relaxed">{he.recipe.draftNoticeBody}</p>
+          <Link
+            href={`/recipes/${recipe.id}/edit`}
+            className="mt-2 inline-block text-xs font-medium underline underline-offset-2"
+          >
+            {he.recipe.reviewDraft}
+          </Link>
+        </div>
+      ) : null}
+
       {meta.length > 0 ? (
         <dl className="card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
           {meta.map((entry) => (

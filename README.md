@@ -7,9 +7,10 @@ history, not a single forgotten checkbox.
 Built as a **modular monolith**: the recipe domain knows nothing about websites, Telegram, or
 Facebook, so import channels and source adapters can be layered on without rewrites.
 
-> **Status: Phases 0–2 of the brief.** The website MVP works end to end (manual entry, editing,
-> library search/filters, cooking outcomes). Import from URLs, AI extraction, Telegram, Facebook,
-> and video are intentionally **not** built yet — see [Roadmap](#roadmap).
+> **Status: Phases 0–3 (deterministic slice).** The website MVP works end to end (manual entry,
+> editing, library search/filters, cooking outcomes), and a recipe URL that publishes Schema.org
+> data can be imported into an editable draft. AI extraction, Telegram, Facebook, and video are
+> intentionally **not** built yet — see [Roadmap](#roadmap).
 
 ---
 
@@ -24,8 +25,11 @@ Facebook, so import channels and source adapters can be layered on without rewri
   optional flag, and confidence; per-step duration/temperature.
 - **"I cooked this"**: outcome (successful / unsuccessful / mixed / not rated), 1–5 rating,
   date, notes, changes made. Full attempt history; the latest attempt drives the badge and filters.
+- **Import from a URL**: paste a recipe link, watch the pipeline stages, and get a `NEEDS_REVIEW`
+  draft with title, description, servings, times, ingredients, and steps extracted from
+  Schema.org data — plus provenance (source URL, page title, author).
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
-  "missing information" banner instead of being guessed.
+  "missing information" banner instead of being guessed. That applies equally to imports.
 
 ## Screens
 
@@ -36,6 +40,8 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/recipes/new` | Manual recipe entry |
 | `/recipes/[id]` | Recipe detail, cooking summary, "I cooked this", history |
 | `/recipes/[id]/edit` | Editor |
+| `/import` | URL import form + recent imports |
+| `/import/[id]` | Live job progress, result, and retry |
 | `/api/health` | Health probe for the container |
 
 All UI is Hebrew with RTL layout; every user-facing string lives in
@@ -55,6 +61,8 @@ All UI is Hebrew with RTL layout; every user-facing string lives in
 | Database | SQLite (file, migrations committed) | — |
 | Validation | Zod at every external boundary | 4.6 |
 | Sessions | `jose` HS256 JWT in an httpOnly cookie | 6.3 |
+| HTML parsing | cheerio (JSON-LD + readable text) | 1.2 |
+| HTTP client | undici (SSRF-pinned DNS lookup) | 8.14 |
 | Tests | Vitest (real SQLite temp DB) | 5.1 |
 
 Deliberate version notes:
@@ -102,6 +110,7 @@ Sign in with the seeded username/password.
 | `npm run db:seed` | Create/update the personal account |
 | `npm run db:reset` | Drop and rebuild the dev database |
 | `npm run db:studio` | Prisma Studio |
+| `npm run worker` | Import worker: reclaims queued/interrupted jobs |
 
 ---
 
@@ -169,16 +178,71 @@ Rules encoded in the schema and services:
   stores them as text and Prisma validates them at the client boundary. `platform` stays a free
   string so new adapters do not need a migration.
 
+## Importing a recipe from a URL
+
+`/import` accepts an `http(s)` link. The pipeline is deterministic and staged:
+
+```text
+validate URL ──▶ fetch page ──▶ extract ──▶ create NEEDS_REVIEW draft
+(SSRF guards)    (DNS-pinned,    (Schema.org
+                  capped)         JSON-LD)
+```
+
+What it does today:
+
+- **Schema.org `Recipe` only.** Handles `@graph`, arrays of `@type`, `schema.org` URL types,
+  `mainEntity`, nested `HowToSection`, and tolerates one broken JSON-LD block.
+- **Drafts, never silent approvals.** Every import lands as `NEEDS_REVIEW` with a draft banner;
+  unknown fields stay empty and appear in the missing-information list.
+- **Ingredient lines parsed deterministically** (`"2 כוסות קמח"`, `"1/2 cup sugar"`,
+  `"200 g butter"`, `"חופן מלח"` → unit without a count). Fractions keep their original wording.
+- **Provenance**: the source row stores the final URL, page title, author, and retrieval time;
+  `Recipe.extractionJson` keeps the raw extracted object separately from your edits.
+- **Honest failures** with stable codes: `BLOCKED_URL`, `UNSAFE_PORT`, `HTTP_ERROR`,
+  `NOT_HTML`, `FETCH_TOO_LARGE`, `FETCH_TIMEOUT`, `TOO_MANY_REDIRECTS`, `NO_STRUCTURED_RECIPE`.
+  The job page explains the failure and offers retry or manual entry.
+
+Not supported yet (by design): pages that render recipes with JavaScript only, pages without
+Schema.org data (needs the AI stage), `robots.txt` checks, Facebook/Instagram, and pasted text.
+
+### How a job survives a restart
+
+`ImportJob` is the queue. Submitting schedules the pipeline with Next's `after()` (response is
+immediate), and `npm run worker` runs the same pipeline for jobs that were queued or interrupted:
+
+```bash
+npm run worker     # polls every WORKER_POLL_INTERVAL_MS, reclaims jobs stale for WORKER_STALE_AFTER_MS
+```
+
+A single atomic `updateMany` is the claim, so the website and the worker never process the same
+job twice. Compose runs the worker as a second service.
+
+### SSRF protection
+
+Two independent layers, because validating a hostname and then letting the HTTP client resolve it
+again is a DNS-rebinding hole:
+
+1. **Per hop URL validation** — http(s) only, no embedded credentials, ports limited to 80/443,
+   IP-literal block list, internal hostnames (`localhost`, `*.local`, `*.internal`, `*.lan`,
+   `host.docker.internal`, `metadata.google.internal`, …) rejected, re-checked on every redirect.
+2. **DNS-pinned lookup** — the undici `Agent` resolves the host itself and refuses the connection
+   when any resolved address is private, loopback, link-local, CGNAT, multicast, or metadata
+   space. The socket connects to the vetted address, so nothing can be re-pointed afterwards.
+
+Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
+
 ## Testing
 
 ```bash
 npm test
 ```
 
-59 tests. Unit tests cover quantity parsing, Hebrew date handling, password hashing, session
-tokens, the login throttle, and all Zod boundary schemas. Integration tests run real Prisma
-queries against a **fresh temporary SQLite database** migrated with the committed migrations, and
-cover:
+135 tests. Unit tests cover quantity parsing, Hebrew date handling, password hashing, session
+tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards, ingredient-line parsing,
+JSON-LD extraction (including malformed markup), readable-text extraction, and the fetcher's
+redirect/size/timeout/content-type behavior via an injected `fetch`. Integration tests run real
+Prisma queries against a **fresh temporary SQLite database** migrated with the committed
+migrations, and cover:
 
 - create/read/update/delete with provenance and ordering,
 - `"1/2"` → `0.5` while keeping the original wording; `"חופן"` → unknown,
@@ -186,11 +250,19 @@ cover:
 - multiple attempts with different outcomes and latest-outcome derivation,
 - **ownership isolation**: another user cannot read, update, or delete, and cannot attach a
   cooking attempt,
-- cascade deletion of ingredients, steps, sources, and attempts.
+- cascade deletion of ingredients, steps, sources, and attempts,
+- the full import pipeline: draft creation from Schema.org HTML, provenance, job evidence,
+  idempotent reprocessing, `NO_STRUCTURED_RECIPE`, blocked redirects, HTTP errors, and
+  re-validation of a URL that was stored without going through the API,
+- ownership scoping for import jobs.
 
-The UI was additionally verified end to end in headless Chrome: login → create a recipe with a
-fraction → record a cooking attempt → edit → search by ingredient → filter by outcome → delete,
-with zero client-side errors.
+The UI was additionally verified end to end in headless Chrome — login → create a recipe with a
+fraction → record a cooking attempt → edit → search → filter → delete, and for imports: submit a
+real recipe URL → watch polling flip the job to completed → open the draft → confirm the draft
+banner and source link → failure state for a page without structured data → a private URL
+rejected in the form → delete the draft. Zero client-side errors. Real-world check: importing
+`bbcgoodfood.com/recipes/pasta-salmon-peas` produced an 8-ingredient, 4-step draft with servings
+and times; the worker independently imported an orphaned job into a 13-ingredient draft.
 
 ## Deployment (home server / Orange Pi)
 
@@ -237,6 +309,10 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 ## Known limitations
 
 - One owner only (the schema is multi-user ready; the UI is not).
+- Import supports only pages that publish Schema.org `Recipe` data; JavaScript-rendered pages and
+  text-only pages need the AI stage (Phase 3b).
+- No `robots.txt` enforcement, no retries/back-off for failed jobs, and no duplicate detection —
+  importing the same URL twice creates two drafts until Phase 6.
 - Library search/filter/sort happen in the service after loading the owner's recipes. Fine for
   hundreds of recipes; move to SQL/denormalized counters when it matters.
 - The login throttle resets on restart.
@@ -251,16 +327,19 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 
 Following the brief, in order:
 
-1. **Phase 3 — generic webpage import**: import job table + worker loop, URL validation and
-   SSRF guards, webpage fetcher, Schema.org `Recipe` JSON-LD first, readable-text fallback,
-   `AIRecipeExtractor` behind an interface (Gemini first), draft recipes with review UI.
-2. **Phase 4 — Telegram channel** calling the same import service, allowlisted user IDs.
-3. **Phase 5 — Facebook adapter** using only officially supported access paths, with graceful
+1. ~~**Phase 3a — deterministic import**~~: job table + worker, URL/SSRF guards, fetcher,
+   Schema.org extraction, drafts, import UI. **Done.**
+2. **Phase 3b — AI extraction**: `AIRecipeExtractor` behind an interface (Gemini first) using the
+   readable-text evidence already stored on jobs, with Zod-validated output, confidence, and a
+   review flow for conflicts. Needs a provider key.
+3. **Phase 4 — Telegram channel** calling the same import service, allowlisted user IDs.
+4. **Phase 5 — Facebook adapter** using only officially supported access paths, with graceful
    partial/blocked handling and a paste-text fallback.
-4. **Phase 6+** duplicate detection, retry/recovery, second source adapter, video understanding.
+5. **Phase 6+** duplicate detection, retry/recovery, second source adapter, video understanding.
 
 ## Decisions
 
 Architecture and stack decisions, with trade-offs and revisit triggers, are recorded in
-[`docs/adr/0001-initial-architecture.md`](docs/adr/0001-initial-architecture.md). The original
+[`docs/adr/0001-initial-architecture.md`](docs/adr/0001-initial-architecture.md) and
+[`docs/adr/0002-url-import-pipeline.md`](docs/adr/0002-url-import-pipeline.md). The original
 project brief lives in [`docs/PROJECT_BRIEF_RECIPE_LIBRARY.md`](docs/PROJECT_BRIEF_RECIPE_LIBRARY.md).
