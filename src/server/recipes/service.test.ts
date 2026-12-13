@@ -9,9 +9,16 @@ import {
   deleteRecipe,
   getRecipe,
   listRecipes,
+  countRecipes,
+  countTrashedRecipes,
+  listTrashedRecipes,
   platformFromUrl,
+  purgeExpiredTrash,
+  purgeRecipe,
+  restoreRecipe,
   setRecipeFavorite,
   summarizeAttempts,
+  trashRecipe,
   updateRecipe,
 } from "./service";
 
@@ -477,5 +484,122 @@ describe("favorites", () => {
 
     expect(await setRecipeFavorite(strangerId, recipeId, true)).toBe(false);
     expect((await getRecipe(ownerId, recipeId))?.isFavorite).toBe(false);
+  });
+});
+
+describe("trash", () => {
+  it("moves a recipe out of the library and into the trash", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(ownerId, recipeValues({ fields: { title: "כישלון" } }));
+
+    expect(await trashRecipe(ownerId, recipeId)).toBe(true);
+
+    expect(await listRecipes(ownerId, libraryQuery())).toEqual([]);
+    expect(await countRecipes(ownerId)).toBe(0);
+    expect(await countTrashedRecipes(ownerId)).toBe(1);
+
+    const [trashed] = await listTrashedRecipes(ownerId);
+    expect(trashed.title).toBe("כישלון");
+    expect(trashed.deletedAt).not.toBeNull();
+
+    // Still readable directly, so the recipe page can offer restore/purge.
+    expect((await getRecipe(ownerId, recipeId))?.deletedAt).not.toBeNull();
+  });
+
+  it("is a no-op when the recipe is already trashed or not owned", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const recipeId = await createRecipe(ownerId, recipeValues());
+
+    expect(await trashRecipe(strangerId, recipeId)).toBe(false);
+    expect(await trashRecipe(ownerId, recipeId)).toBe(true);
+    expect(await trashRecipe(ownerId, recipeId)).toBe(false);
+  });
+
+  it("restores a trashed recipe back into the library", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(ownerId, recipeValues({ fields: { title: "לשחזור" } }));
+    await trashRecipe(ownerId, recipeId);
+
+    expect(await restoreRecipe(ownerId, recipeId)).toBe(true);
+    expect((await getRecipe(ownerId, recipeId))?.deletedAt).toBeNull();
+    expect((await listRecipes(ownerId, libraryQuery())).map((recipe) => recipe.title)).toEqual([
+      "לשחזור",
+    ]);
+    expect(await countTrashedRecipes(ownerId)).toBe(0);
+  });
+
+  it("does not edit, cook, or star a trashed recipe", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(ownerId, recipeValues());
+    await trashRecipe(ownerId, recipeId);
+
+    await expect(updateRecipe(ownerId, recipeId, recipeValues())).rejects.toThrow(
+      "RECIPE_NOT_FOUND",
+    );
+
+    await expect(
+      addCookingAttempt(
+        ownerId,
+        recipeId,
+        { outcome: "SUCCESSFUL", rating: "", cookedAt: "", notes: "", changesMade: "" },
+        new Date(),
+      ),
+    ).rejects.toThrow("RECIPE_NOT_FOUND");
+
+    expect(await setRecipeFavorite(ownerId, recipeId, true)).toBe(false);
+  });
+
+  it("purges permanently, including children, and only from the trash", async () => {
+    const ownerId = await createUser("meital");
+    const trashed = await createRecipe(
+      ownerId,
+      recipeValues({
+        fields: { sourceUrl: "https://example.com/x" },
+        ingredients: [{ name: "קמח" }],
+        steps: [{ text: "שלב" }],
+      }),
+    );
+    await trashRecipe(ownerId, trashed);
+
+    expect(await purgeRecipe(ownerId, trashed)).toBe(true);
+    expect(await getRecipe(ownerId, trashed)).toBeNull();
+    expect(await prisma.ingredient.count({ where: { recipeId: trashed } })).toBe(0);
+    expect(await prisma.cookingAttempt.count({ where: { recipeId: trashed } })).toBe(0);
+
+    // A live recipe cannot be purged by accident.
+    const live = await createRecipe(ownerId, recipeValues());
+    expect(await purgeRecipe(ownerId, live)).toBe(false);
+    expect(await getRecipe(ownerId, live)).not.toBeNull();
+  });
+
+  it("sweeps only recipes whose retention window has passed", async () => {
+    const ownerId = await createUser("meital");
+    const expired = await createRecipe(ownerId, recipeValues({ fields: { title: "ישן" } }));
+    const recent = await createRecipe(ownerId, recipeValues({ fields: { title: "חדש" } }));
+
+    await trashRecipe(ownerId, expired);
+    await trashRecipe(ownerId, recent);
+
+    // Backdate one of them past the 7-day window.
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    await prisma.recipe.update({ where: { id: expired }, data: { deletedAt: eightDaysAgo } });
+
+    const purged = await purgeExpiredTrash();
+
+    expect(purged).toBeGreaterThanOrEqual(1);
+    expect(await getRecipe(ownerId, expired)).toBeNull();
+    expect(await getRecipe(ownerId, recent)).not.toBeNull();
+  });
+
+  it("keeps trash operations owner-scoped", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const recipeId = await createRecipe(ownerId, recipeValues());
+    await trashRecipe(ownerId, recipeId);
+
+    expect(await restoreRecipe(strangerId, recipeId)).toBe(false);
+    expect(await purgeRecipe(strangerId, recipeId)).toBe(false);
+    expect((await getRecipe(ownerId, recipeId))?.deletedAt).not.toBeNull();
   });
 });

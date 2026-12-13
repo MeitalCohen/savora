@@ -10,6 +10,7 @@ import type {
 
 import { prisma } from "@/server/db";
 import { parseQuantity } from "@/lib/quantity";
+import { purgeCutoff } from "@/lib/trash";
 
 import type {
   ConfidenceValue,
@@ -96,6 +97,8 @@ export type RecipeSummaryDto = OutcomeSummary & {
   ingredientCount: number;
   createdAt: string;
   updatedAt: string;
+  /** When set, the recipe is in the trash and will be purged after the retention window. */
+  deletedAt: string | null;
 };
 
 export type RecipeDetailDto = RecipeSummaryDto & {
@@ -121,6 +124,7 @@ const listSelect = {
   servingsText: true,
   createdAt: true,
   updatedAt: true,
+  deletedAt: true,
   _count: { select: { ingredients: true } },
   cookingAttempts: {
     select: { outcome: true, cookedAt: true, createdAt: true },
@@ -191,6 +195,7 @@ export async function listRecipes(ownerId: string, query: LibraryQuery): Promise
   const rows = await prisma.recipe.findMany({
     where: {
       ownerId,
+      deletedAt: null,
       status: { not: "ARCHIVED" },
       ...(search
         ? {
@@ -251,7 +256,7 @@ export async function getRecipe(ownerId: string, id: string): Promise<RecipeDeta
 }
 
 export async function countRecipes(ownerId: string): Promise<number> {
-  return prisma.recipe.count({ where: { ownerId, status: { not: "ARCHIVED" } } });
+  return prisma.recipe.count({ where: { ownerId, deletedAt: null, status: { not: "ARCHIVED" } } });
 }
 
 export async function createRecipe(ownerId: string, values: RecipeFormValues): Promise<string> {
@@ -275,7 +280,7 @@ export async function updateRecipe(
   values: RecipeFormValues,
 ): Promise<void> {
   const existing = await prisma.recipe.findFirst({
-    where: { id, ownerId },
+    where: { id, ownerId, deletedAt: null },
     select: { id: true, sources: { select: { sourceUrl: true } } },
   });
 
@@ -321,10 +326,60 @@ export async function setRecipeFavorite(
   isFavorite: boolean,
 ): Promise<boolean> {
   const result = await prisma.recipe.updateMany({
-    where: { id, ownerId },
+    where: { id, ownerId, deletedAt: null },
     data: { isFavorite },
   });
   return result.count > 0;
+}
+
+/** Moves a recipe to the trash. Reversible until the retention window ends. */
+export async function trashRecipe(ownerId: string, id: string): Promise<boolean> {
+  const result = await prisma.recipe.updateMany({
+    where: { id, ownerId, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
+  return result.count > 0;
+}
+
+export async function restoreRecipe(ownerId: string, id: string): Promise<boolean> {
+  const result = await prisma.recipe.updateMany({
+    where: { id, ownerId, deletedAt: { not: null } },
+    data: { deletedAt: null },
+  });
+  return result.count > 0;
+}
+
+/** Permanently deletes a recipe that is already in the trash. */
+export async function purgeRecipe(ownerId: string, id: string): Promise<boolean> {
+  const result = await prisma.recipe.deleteMany({
+    where: { id, ownerId, deletedAt: { not: null } },
+  });
+  return result.count > 0;
+}
+
+/**
+ * Deletes every trashed recipe whose retention window has passed. Called by the worker loop and
+ * opportunistically when the trash page is opened, so purging happens even without the worker.
+ */
+export async function purgeExpiredTrash(now: Date = new Date()): Promise<number> {
+  const result = await prisma.recipe.deleteMany({
+    where: { deletedAt: { not: null, lt: purgeCutoff(now) } },
+  });
+  return result.count;
+}
+
+export async function listTrashedRecipes(ownerId: string): Promise<RecipeSummaryDto[]> {
+  const rows = await prisma.recipe.findMany({
+    where: { ownerId, deletedAt: { not: null } },
+    select: listSelect,
+    orderBy: { deletedAt: "desc" },
+  });
+
+  return rows.map(toSummary);
+}
+
+export async function countTrashedRecipes(ownerId: string): Promise<number> {
+  return prisma.recipe.count({ where: { ownerId, deletedAt: { not: null } } });
 }
 
 export async function deleteRecipe(ownerId: string, id: string): Promise<boolean> {
@@ -339,7 +394,7 @@ export async function addCookingAttempt(
   cookedAt: Date,
 ): Promise<void> {
   const recipe = await prisma.recipe.findFirst({
-    where: { id: recipeId, ownerId },
+    where: { id: recipeId, ownerId, deletedAt: null },
     select: { id: true },
   });
 
@@ -374,6 +429,7 @@ function toSummary(row: ListRow): RecipeSummaryDto {
     ingredientCount: row._count.ingredients,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
     ...summarizeAttempts(row.cookingAttempts),
   };
 }
@@ -396,6 +452,7 @@ function toDetail(row: DetailRow): RecipeDetailDto {
     ingredientCount: row.ingredients.length,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
     ingredients: row.ingredients.map((ingredient) => ({
       id: ingredient.id,
       position: ingredient.position,

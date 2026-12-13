@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { RecipeForm } from "@/components/recipe-form";
 import { he } from "@/lib/i18n/he";
@@ -17,6 +17,8 @@ export default async function EditRecipePage({ params }: PageProps) {
   const recipe = await getRecipe(user.id, id);
 
   if (!recipe) notFound();
+  // A trashed recipe is read-only until it is restored.
+  if (recipe.deletedAt !== null) redirect(`/recipes/${recipe.id}`);
 
   return (
     <div className="flex flex-col gap-5">

@@ -9,7 +9,8 @@ import {
   SORT_OPTIONS,
   parseLibraryQuery,
 } from "@/server/recipes/schema";
-import { countRecipes, listRecipes } from "@/server/recipes/service";
+import { TrashIcon } from "@/components/confirm-action-button";
+import { countRecipes, countTrashedRecipes, listRecipes } from "@/server/recipes/service";
 
 export const metadata: Metadata = { title: he.library.title };
 
@@ -19,9 +20,10 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
   const user = await requireUser();
   const query = parseLibraryQuery(await searchParams);
 
-  const [recipes, totalRecipes] = await Promise.all([
+  const [recipes, totalRecipes, trashedCount] = await Promise.all([
     listRecipes(user.id, query),
     countRecipes(user.id),
+    countTrashedRecipes(user.id),
   ]);
 
   const hasFilters = query.q !== "" || query.outcome !== "all" || query.favorites;
@@ -35,9 +37,17 @@ export default async function LibraryPage({ searchParams }: { searchParams: Sear
           <h1 className="text-2xl font-semibold text-ink">{he.library.title}</h1>
           <p className="mt-1 text-sm text-muted">{he.library.count(recipes.length)}</p>
         </div>
-        <Link href="/recipes/new" className="btn-primary">
-          {he.nav.newRecipe}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {trashedCount > 0 ? (
+            <Link href="/trash" className="btn-ghost">
+              <TrashIcon className="size-4" />
+              {he.trash.countLabel(trashedCount)}
+            </Link>
+          ) : null}
+          <Link href="/recipes/new" className="btn-primary">
+            {he.nav.newRecipe}
+          </Link>
+        </div>
       </header>
 
       {/* Keyed by the active query: these inputs are uncontrolled, so without a remount a

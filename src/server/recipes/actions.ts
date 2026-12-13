@@ -15,8 +15,10 @@ import {
 import {
   addCookingAttempt,
   createRecipe,
-  deleteRecipe,
+  purgeRecipe,
+  restoreRecipe,
   setRecipeFavorite,
+  trashRecipe,
   updateRecipe,
 } from "./service";
 
@@ -84,15 +86,49 @@ export async function toggleFavoriteAction(formData: FormData): Promise<void> {
   revalidatePath(`/recipes/${recipeId}`);
 }
 
-export async function deleteRecipeAction(formData: FormData): Promise<void> {
+/**
+ * Moves a recipe to the trash (reversible for the retention window). Permanent removal is a
+ * separate, explicit step so a mis-tap never destroys cooking history.
+ */
+export async function trashRecipeAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const recipeId = formData.get("id");
   if (typeof recipeId !== "string" || recipeId === "") return;
 
-  await deleteRecipe(user.id, recipeId);
+  await trashRecipe(user.id, recipeId);
 
   revalidatePath("/");
+  revalidatePath("/trash");
+  revalidatePath(`/recipes/${recipeId}`);
   redirect("/");
+}
+
+export async function restoreRecipeAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const recipeId = formData.get("id");
+  if (typeof recipeId !== "string" || recipeId === "") return;
+
+  const restored = await restoreRecipe(user.id, recipeId);
+  if (!restored) redirect("/trash");
+
+  revalidatePath("/");
+  revalidatePath("/trash");
+  revalidatePath(`/recipes/${recipeId}`);
+  // A distinct URL guarantees a fresh render: redirecting to the page the user is already on
+  // can reuse the cached (trashed) tree.
+  redirect(`/recipes/${recipeId}?restored=1`);
+}
+
+export async function purgeRecipeAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const recipeId = formData.get("id");
+  if (typeof recipeId !== "string" || recipeId === "") return;
+
+  await purgeRecipe(user.id, recipeId);
+
+  revalidatePath("/");
+  revalidatePath("/trash");
+  redirect("/trash");
 }
 
 export async function addCookingAttemptAction(

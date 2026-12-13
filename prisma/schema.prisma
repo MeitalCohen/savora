@@ -74,6 +74,9 @@ model Recipe {
   notes            String?
   /// Quick access: favorites sort first in the library and have their own filter.
   isFavorite       Boolean     @default(false)
+  /// Trash: set when the user removes a recipe. Liquidated automatically after the retention
+  /// window (see TRASH_RETENTION_DAYS), and restorable until then.
+  deletedAt        DateTime?
 
   /// Raw extraction output kept separate from user edits (provenance / audit trail).
   extractionJson String?
@@ -90,6 +93,8 @@ model Recipe {
   @@index([ownerId, updatedAt])
   @@index([ownerId, status])
   @@index([ownerId, isFavorite])
+  @@index([ownerId, deletedAt])
+  @@index([deletedAt])
 }
 
 model Ingredient {

@@ -3,16 +3,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CookedForm } from "@/components/cooked-form";
-import { DeleteRecipeButton } from "@/components/delete-recipe-button";
+import { ConfirmActionButton, TrashIcon } from "@/components/confirm-action-button";
 import { FavoriteButton } from "@/components/favorite-button";
 import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
 import { formatDate, todayDateInput } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import { daysUntilPurge } from "@/lib/trash";
 import { formatIngredientAmount } from "@/lib/quantity";
 import { getCurrentUser, requireUser } from "@/server/auth/current-user";
+import { purgeRecipeAction, restoreRecipeAction, trashRecipeAction } from "@/server/recipes/actions";
 import { getRecipe } from "@/server/recipes/service";
 
 type PageProps = { params: Promise<{ id: string }> };
+type DetailSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
@@ -24,9 +27,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return { title: recipe?.title ?? he.errors.notFoundTitle };
 }
 
-export default async function RecipePage({ params }: PageProps) {
+export default async function RecipePage({
+  params,
+  searchParams,
+}: PageProps & { searchParams: DetailSearchParams }) {
   const user = await requireUser();
   const { id } = await params;
+  const { restored } = await searchParams;
+  const justRestored = restored === "1";
+
   const recipe = await getRecipe(user.id, id);
 
   if (!recipe) notFound();
@@ -105,16 +114,79 @@ export default async function RecipePage({ params }: PageProps) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
-          <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
-            {he.recipe.edit}
-          </Link>
-          <DeleteRecipeButton recipeId={recipe.id} />
-        </div>
+        {recipe.deletedAt === null ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
+            <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
+              {he.recipe.edit}
+            </Link>
+            <ConfirmActionButton
+              action={trashRecipeAction}
+              id={recipe.id}
+              ariaLabel={he.trash.remove}
+              trigger={<TrashIcon className="size-5" />}
+              triggerClassName="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-muted transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
+              dialogTitle={he.trash.moveTitle}
+              dialogBody={he.trash.moveBody(recipe.title)}
+              confirmLabel={he.trash.moveConfirm}
+              cancelLabel={he.trash.cancel}
+            />
+          </div>
+        ) : null}
       </header>
 
-      {recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW" ? (
+      {justRestored && recipe.deletedAt === null ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success"
+        >
+          <span className="font-medium">{he.trash.restoreDone}</span>
+          <Link
+            href={`/recipes/${recipe.id}`}
+            className="text-xs underline underline-offset-2"
+          >
+            {he.common.cancel}
+          </Link>
+        </div>
+      ) : null}
+
+      {recipe.deletedAt !== null ? (
+        <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <p className="font-medium">{he.trash.inTrashTitle}</p>
+          <p className="mt-0.5 text-xs leading-relaxed">
+            {he.trash.inTrashBody(daysUntilPurge(recipe.deletedAt))}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <form action={restoreRecipeAction}>
+              <input type="hidden" name="id" value={recipe.id} />
+              <button type="submit" className="btn-secondary">
+                {he.trash.restore}
+              </button>
+            </form>
+            <ConfirmActionButton
+              action={purgeRecipeAction}
+              id={recipe.id}
+              ariaLabel={he.trash.purge}
+              trigger={
+                <span className="flex items-center gap-1.5">
+                  <TrashIcon className="size-4" />
+                  {he.trash.purge}
+                </span>
+              }
+              triggerClassName="btn-danger"
+              dialogTitle={he.trash.purgeTitle}
+              dialogBody={he.trash.purgeBody}
+              confirmLabel={he.trash.purgeConfirm}
+              cancelLabel={he.trash.cancel}
+            />
+            <Link href="/trash" className="btn-ghost">
+              {he.trash.backToTrash}
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {recipe.deletedAt === null && (recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW") ? (
         <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent">
           <p className="font-medium">{he.recipe.draftNoticeTitle}</p>
           <p className="mt-0.5 text-xs leading-relaxed">{he.recipe.draftNoticeBody}</p>
@@ -258,7 +330,9 @@ export default async function RecipePage({ params }: PageProps) {
         )}
       </section>
 
-      <CookedForm recipeId={recipe.id} today={todayDateInput()} />
+      {recipe.deletedAt === null ? (
+        <CookedForm recipeId={recipe.id} today={todayDateInput()} />
+      ) : null}
 
       <section className="card flex flex-col gap-3 p-5">
         <h2 className="section-title">{he.recipe.cookingHistory}</h2>

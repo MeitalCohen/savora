@@ -3,6 +3,9 @@ import Link from "next/link";
 import { he } from "@/lib/i18n/he";
 import type { RecipeSummaryDto } from "@/server/recipes/service";
 
+import { trashRecipeAction } from "@/server/recipes/actions";
+
+import { ConfirmActionButton, TrashIcon } from "./confirm-action-button";
 import { FavoriteButton } from "./favorite-button";
 import { OutcomeChip } from "./outcome-chip";
 
@@ -48,11 +51,20 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummaryDto }) {
           </>
         ) : null}
 
-        <FavoriteButton
-          recipeId={recipe.id}
-          isFavorite={recipe.isFavorite}
-          className="ms-auto -me-1 -my-1"
-        />
+        <span className="ms-auto flex items-center gap-0.5">
+          <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} className="-my-1" />
+          <ConfirmActionButton
+            action={trashRecipeAction}
+            id={recipe.id}
+            ariaLabel={he.trash.remove}
+            trigger={<TrashIcon className="size-5" />}
+            triggerClassName="flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+            dialogTitle={he.trash.moveTitle}
+            dialogBody={he.trash.moveBody(recipe.title)}
+            confirmLabel={he.trash.moveConfirm}
+            cancelLabel={he.trash.cancel}
+          />
+        </span>
       </div>
     </li>
   );

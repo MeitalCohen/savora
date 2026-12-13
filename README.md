@@ -23,6 +23,9 @@ Facebook, so import channels and source adapters can be layered on without rewri
   cooked, title, or favorites-first.
 - **Favorites**: a ★ on every recipe card and on the recipe page stars a recipe instantly
   (optimistic, no reload); `★ מועדפים` in the nav is a one-click shortcut to just those.
+- **Trash**: a 🗑 icon on cards and on the recipe page asks for confirmation, then moves the
+  recipe to `/trash` where it can be restored for **7 days** before being deleted permanently
+  (ingredients, steps, sources, and cooking history included).
 - **Recipe page**: ingredients with quantities and units, ordered preparation steps, times,
   servings, difficulty, notes, original source links.
 - **Manual entry + editor**: add, edit, and delete recipes; per-ingredient quantity wording,
@@ -50,6 +53,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/recipes/[id]/edit` | Editor |
 | `/import` | URL import form + recent imports |
 | `/import/[id]` | Live job progress, result, and retry |
+| `/trash` | Removed recipes, restore, or delete forever (auto-purged after the retention window) |
 | `/api/health` | Health probe for the container |
 
 All UI is Hebrew with RTL layout; every user-facing string lives in
@@ -179,6 +183,9 @@ Rules encoded in the schema and services:
 - `Recipe.isFavorite` is a per-recipe flag (owner-scoped like everything else) with an index on
   `(ownerId, isFavorite)`; favorites are filterable and sortable, but never move a recipe out of
   its normal sort unless you ask for the favorites sort.
+- Deletion is two-phase: `Recipe.deletedAt` marks a recipe as trashed (invisible to the library,
+  read-only, restorable), and only a separate "delete forever" removes the row and its children.
+  The retention window is `TRASH_RETENTION_DAYS` (default 7).
 - Cooking outcome lives on `CookingAttempt`, never as a boolean on `Recipe`. The "latest
   outcome" is derived on read.
 - `RecipeSource` keeps the original URL, platform, source type, access status, and retrieval
@@ -255,6 +262,9 @@ immediate), and `npm run worker` runs the same pipeline for jobs that were queue
 npm run worker     # polls every WORKER_POLL_INTERVAL_MS, reclaims jobs stale for WORKER_STALE_AFTER_MS
 ```
 
+The same loop also purges trashed recipes whose retention window has passed; the `/trash` page
+sweeps on load as well, so deletions happen even when the worker is not running.
+
 A single atomic `updateMany` is the claim, so the website and the worker never process the same
 job twice. Compose runs the worker as a second service.
 
@@ -278,7 +288,7 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-175 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+188 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -300,6 +310,9 @@ migrations, and cover:
 - ownership scoping for import jobs,
 - favorites: starring/unstarring, the favorites filter (alone and combined with search and
   outcome filters), favorites-first sorting, and refusing to star another owner's recipe,
+- trash: moving out of the library, restoring, permanent deletion with children, the expired-only
+  sweep, read-only behavior while trashed (no edit/cook/star), and owner scoping for all three
+  operations,
 - Facebook imports: a public reel caption → 15-ingredient draft with `VIDEO` + reel id provenance, a
   login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption → verbatim caption in the
   notes with a warning, and a caption link → `LINK_FROM_CAPTION` import.
@@ -357,6 +370,8 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 ## Known limitations
 
 - One owner only (the schema is multi-user ready; the UI is not).
+- Expired trash is purged when the worker runs or when `/trash` is opened; with neither running, a
+  trashed recipe lingers a little longer (never the other way around).
 - Facebook: captions only, public posts only; comments and private posts need the paste fallback, and
   Facebook can change its markup at any time (that degrades to `PARTIAL`/`CAPTION_UNAVAILABLE`).
 - Import supports only pages that publish Schema.org `Recipe` data; JavaScript-rendered pages and

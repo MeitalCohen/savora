@@ -14,6 +14,7 @@ import "dotenv/config";
 import { prisma } from "@/server/db";
 import { processImportJob } from "@/server/import/pipeline";
 import { findNextPendingJob } from "@/server/import/service";
+import { purgeExpiredTrash } from "@/server/recipes/service";
 
 const POLL_INTERVAL_MS = positiveInt(process.env.WORKER_POLL_INTERVAL_MS, 2_000);
 const STALE_AFTER_MS = positiveInt(process.env.WORKER_STALE_AFTER_MS, 120_000);
@@ -43,6 +44,8 @@ async function main(): Promise<void> {
         console.log(`[worker] ${job.id} finished in ${Date.now() - startedAt}ms`);
         handled = true;
       }
+      const purged = await purgeExpiredTrash();
+      if (purged > 0) console.log(`[worker] purged ${purged} expired trashed recipe(s)`);
     } catch (error) {
       console.error("[worker] loop error", error);
     }
