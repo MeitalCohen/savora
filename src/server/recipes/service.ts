@@ -99,6 +99,9 @@ export type RecipeSummaryDto = OutcomeSummary & {
   updatedAt: string;
   /** When set, the recipe is in the trash and will be purged after the retention window. */
   deletedAt: string | null;
+  /** Primary source URL (the page it was imported from), for the library card. */
+  sourceUrl: string | null;
+  sourcePlatform: string | null;
 };
 
 export type RecipeDetailDto = RecipeSummaryDto & {
@@ -125,6 +128,7 @@ const listSelect = {
   createdAt: true,
   updatedAt: true,
   deletedAt: true,
+  sources: { select: { sourceUrl: true, platform: true }, orderBy: { retrievedAt: "desc" }, take: 1 },
   _count: { select: { ingredients: true } },
   cookingAttempts: {
     select: { outcome: true, cookedAt: true, createdAt: true },
@@ -223,7 +227,8 @@ function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]):
     case "favorites":
       sorted.sort((a, b) => {
         if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
-        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+        const byDate = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+        return byDate !== 0 ? byDate : b.id.localeCompare(a.id);
       });
       break;
     case "title":
@@ -239,7 +244,11 @@ function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]):
       break;
     case "newest":
     default:
-      sorted.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      sorted.sort((a, b) => {
+        const byDate = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+        // Tiebreaker: two recipes created in the same millisecond still get a stable order.
+        return byDate !== 0 ? byDate : b.id.localeCompare(a.id);
+      });
       break;
   }
 
@@ -442,6 +451,8 @@ function toSummary(row: ListRow): RecipeSummaryDto {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+    sourceUrl: row.sources[0]?.sourceUrl ?? null,
+    sourcePlatform: row.sources[0]?.platform ?? null,
     ...summarizeAttempts(row.cookingAttempts),
   };
 }
@@ -465,6 +476,8 @@ function toDetail(row: DetailRow): RecipeDetailDto {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+    sourceUrl: row.sources[0]?.sourceUrl ?? null,
+    sourcePlatform: row.sources[0]?.platform ?? null,
     ingredients: row.ingredients.map((ingredient) => ({
       id: ingredient.id,
       position: ingredient.position,

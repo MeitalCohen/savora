@@ -18,6 +18,8 @@ Facebook, so import channels and source adapters can be layered on without rewri
 ## What works today
 
 - Single-user login (scrypt password hash + signed, httpOnly session cookie).
+- **Library cards** show the star and trash on the top edge, the status under the title, and a
+  footer with when the recipe was saved plus the import link it came from.
 - **Library**: search by recipe title *and* ingredient, filter by cooking outcome
   (successful / unsuccessful / not tried yet), filter to favorites, sort by newest, recently
   cooked, title, or favorites-first.
@@ -46,6 +48,8 @@ Facebook, so import channels and source adapters can be layered on without rewri
   "missing information" banner instead of being guessed. That applies equally to imports.
 
 ## Screens
+
+![Library cards: star and trash on the top edge, status under the title, saved date and import link at the bottom](docs/screenshots/library-cards.png)
 
 | Route | Purpose |
 | --- | --- |

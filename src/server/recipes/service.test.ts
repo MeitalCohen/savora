@@ -450,6 +450,11 @@ describe("favorites", () => {
     const ownerId = await createUser("meital");
     const older = await createRecipe(ownerId, recipeValues({ fields: { title: "ותיק" } }));
     await createRecipe(ownerId, recipeValues({ fields: { title: "חדש" } }));
+    // Explicit backdating keeps the assertion independent of the clock's resolution.
+    await prisma.recipe.update({
+      where: { id: older },
+      data: { createdAt: new Date(Date.now() - 60_000) },
+    });
     await setRecipeFavorite(ownerId, older, true);
 
     const byNewest = await listRecipes(ownerId, libraryQuery({ sort: "newest" }));
@@ -648,5 +653,36 @@ describe("approveRecipe", () => {
     await trashRecipe(ownerId, recipeId);
     expect(await approveRecipe(ownerId, recipeId)).toBe(false);
     expect((await getRecipe(ownerId, recipeId))?.status).toBe("NEEDS_REVIEW");
+  });
+});
+
+describe("library summary provenance", () => {
+  it("exposes the primary source for imported recipes", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(
+      ownerId,
+      recipeValues({ fields: { sourceUrl: "https://www.example.com/orange-cake" } }),
+    );
+
+    const [summary] = await listRecipes(ownerId, libraryQuery());
+    expect(summary.sourceUrl).toBe("https://www.example.com/orange-cake");
+    expect(summary.sourcePlatform).toBe("example.com");
+  });
+
+  it("leaves the source empty for a manual recipe", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues());
+
+    const [summary] = await listRecipes(ownerId, libraryQuery());
+    expect(summary.sourceUrl).toBeNull();
+    expect(summary.sourcePlatform).toBeNull();
+  });
+
+  it("carries the saved date (createdAt) for the card", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues());
+
+    const [summary] = await listRecipes(ownerId, libraryQuery());
+    expect(Date.parse(summary.createdAt)).not.toBeNaN();
   });
 });

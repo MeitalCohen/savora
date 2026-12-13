@@ -93,6 +93,8 @@ export const he = {
     saved: "נשמר במועדפים",
   },
   card: {
+    savedOn: (date: string) => `נשמר ב־${date}`,
+    openSource: "פתיחת קישור המקור",
     neverCooked: "עוד לא בושל",
     cookedTimes: (n: number) => (n === 1 ? "בושל פעם אחת" : `בושל ${n} פעמים`),
     lastCooked: "בושל לאחרונה",
