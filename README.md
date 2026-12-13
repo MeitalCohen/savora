@@ -7,10 +7,11 @@ history, not a single forgotten checkbox.
 Built as a **modular monolith**: the recipe domain knows nothing about websites, Telegram, or
 Facebook, so import channels and source adapters can be layered on without rewrites.
 
-> **Status: Phases 0–3 (deterministic slice).** The website MVP works end to end (manual entry,
-> editing, library search/filters, cooking outcomes), and a recipe URL that publishes Schema.org
-> data can be imported into an editable draft. AI extraction, Telegram, Facebook, and video are
-> intentionally **not** built yet — see [Roadmap](#roadmap).
+> **Status: Phases 0–3 + Facebook caption import.** The website MVP works end to end (manual
+> entry, editing, library search/filters, cooking outcomes). Recipes import from any URL that
+> publishes Schema.org data, and from the **caption of a public Facebook post/reel/video**. AI
+> extraction, Telegram, comments, and video transcription are intentionally **not** built yet —
+> see [Roadmap](#roadmap).
 
 ---
 
@@ -28,6 +29,8 @@ Facebook, so import channels and source adapters can be layered on without rewri
 - **Import from a URL**: paste a recipe link, watch the pipeline stages, and get a `NEEDS_REVIEW`
   draft with title, description, servings, times, ingredients, and steps extracted from
   Schema.org data — plus provenance (source URL, page title, author).
+- **Import from Facebook**: paste a public post/reel/video link and get a draft from its caption —
+  no login involved, with the post/reel id and author kept for provenance.
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
   "missing information" banner instead of being guessed. That applies equally to imports.
 
@@ -205,6 +208,36 @@ What it does today:
 Not supported yet (by design): pages that render recipes with JavaScript only, pages without
 Schema.org data (needs the AI stage), `robots.txt` checks, Facebook/Instagram, and pasted text.
 
+### Facebook posts, reels, and videos
+
+A **public** Facebook link can be imported without any login. The adapter reads the caption the page
+already serves to anonymous clients (embedded JSON first, preview metadata second), then the same
+deterministic caption parser extracts the recipe:
+
+```text
+facebook.com/reel/<id>            -> VIDEO
+facebook.com/<page>/videos/.../<id>  -> VIDEO
+facebook.com/watch/?v=<id>        -> VIDEO
+facebook.com/<page>/posts/<id>    -> POST
+permalink.php?story_fbid=...      -> POST
+```
+
+What it handles well: Hebrew-first captions with `מצרכים` / `למילוי בשר` / `אופן הכנה` sections,
+`|`-separated captions, bullet and numbered lists, `Name: amount` lines, and the Hebrew quantity idioms
+`3 וחצי`, `כוס וחצי`, `רבע כף`. Multi-component recipes keep their section labels on the steps and their
+grouping in the ingredient notes.
+
+What it does **not** do, deliberately:
+
+- **No login, no credentials, no session/cookie automation.** Private or friends-only posts return
+  `CAPTION_UNAVAILABLE` and the UI asks you to paste the text or add the recipe manually. (Rationale,
+  including the Graph API alternative for Pages you administer: [ADR 0003](docs/adr/0003-facebook-adapter.md).)
+- **Comments are not read.** A recipe that lives in a comment needs the paste fallback (or the Graph API).
+- **Free-form captions** with no headings do not become structured recipes yet — you get the caption
+  verbatim in the draft notes plus a `no_sections_detected` flag. That is the AI stage.
+- One useful escape hatch exists: if the caption contains a link to the recipe page and has no sections,
+  the pipeline follows that link and imports the page's Schema.org data (`LINK_FROM_CAPTION`).
+
 ### How a job survives a restart
 
 `ImportJob` is the queue. Submitting schedules the pipeline with Next's `after()` (response is
@@ -237,10 +270,12 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-135 tests. Unit tests cover quantity parsing, Hebrew date handling, password hashing, session
-tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards, ingredient-line parsing,
-JSON-LD extraction (including malformed markup), readable-text extraction, and the fetcher's
-redirect/size/timeout/content-type behavior via an injected `fetch`. Integration tests run real
+169 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
+ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
+Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
+(Hebrew and English fixtures), and the fetcher's redirect/size/timeout/content-type behavior via an
+injected `fetch`. Integration tests run real
 Prisma queries against a **fresh temporary SQLite database** migrated with the committed
 migrations, and cover:
 
@@ -254,7 +289,10 @@ migrations, and cover:
 - the full import pipeline: draft creation from Schema.org HTML, provenance, job evidence,
   idempotent reprocessing, `NO_STRUCTURED_RECIPE`, blocked redirects, HTTP errors, and
   re-validation of a URL that was stored without going through the API,
-- ownership scoping for import jobs.
+- ownership scoping for import jobs,
+- Facebook imports: a public reel caption → 15-ingredient draft with `VIDEO` + reel id provenance, a
+  login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption → verbatim caption in the
+  notes with a warning, and a caption link → `LINK_FROM_CAPTION` import.
 
 The UI was additionally verified end to end in headless Chrome — login → create a recipe with a
 fraction → record a cooking attempt → edit → search → filter → delete, and for imports: submit a
@@ -309,6 +347,8 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 ## Known limitations
 
 - One owner only (the schema is multi-user ready; the UI is not).
+- Facebook: captions only, public posts only; comments and private posts need the paste fallback, and
+  Facebook can change its markup at any time (that degrades to `PARTIAL`/`CAPTION_UNAVAILABLE`).
 - Import supports only pages that publish Schema.org `Recipe` data; JavaScript-rendered pages and
   text-only pages need the AI stage (Phase 3b).
 - No `robots.txt` enforcement, no retries/back-off for failed jobs, and no duplicate detection —
@@ -333,7 +373,7 @@ Following the brief, in order:
    readable-text evidence already stored on jobs, with Zod-validated output, confidence, and a
    review flow for conflicts. Needs a provider key.
 3. **Phase 4 — Telegram channel** calling the same import service, allowlisted user IDs.
-4. **Phase 5 — Facebook adapter** using only officially supported access paths, with graceful
+4. ~~**Phase 5 — Facebook adapter (public caption)**~~ — **done** (comments + Graph API remain). using only officially supported access paths, with graceful
    partial/blocked handling and a paste-text fallback.
 5. **Phase 6+** duplicate detection, retry/recovery, second source adapter, video understanding.
 
@@ -341,5 +381,6 @@ Following the brief, in order:
 
 Architecture and stack decisions, with trade-offs and revisit triggers, are recorded in
 [`docs/adr/0001-initial-architecture.md`](docs/adr/0001-initial-architecture.md) and
-[`docs/adr/0002-url-import-pipeline.md`](docs/adr/0002-url-import-pipeline.md). The original
+[`docs/adr/0002-url-import-pipeline.md`](docs/adr/0002-url-import-pipeline.md) and
+[`docs/adr/0003-facebook-adapter.md`](docs/adr/0003-facebook-adapter.md). The original
 project brief lives in [`docs/PROJECT_BRIEF_RECIPE_LIBRARY.md`](docs/PROJECT_BRIEF_RECIPE_LIBRARY.md).

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 
 import type { FetchLike, FetchResponseLike } from "./fetcher";
+import { HEBREW_CAPTION, LINK_CAPTION, UNSTRUCTURED_CAPTION } from "./test-fixtures";
 import { processImportJob } from "./pipeline";
 import { getImportJob, submitImport } from "./service";
 
@@ -52,6 +53,18 @@ function fakeResponse(body: string, status = 200, headers: Record<string, string
 function htmlFetcher(html: string): FetchLike {
   return async () => fakeResponse(html);
 }
+
+/** Minimal Facebook-like page: the caption lives in an embedded JSON text blob. */
+function facebookPage(caption: string): string {
+  return `<!doctype html><html><head><meta property="og:title" content="${caption
+    .slice(0, 20)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")}" /><script>{"node":{"text":${JSON.stringify(
+      caption,
+    )}}}</script></head><body></body></html>`;
+}
+
+const FACEBOOK_REEL = "https://www.facebook.com/reel/2235307077343513";
 
 async function resetDatabase(): Promise<void> {
   await prisma.cookingAttempt.deleteMany();
@@ -279,5 +292,103 @@ describe("submitImport", () => {
     const jobId = await submitUrl(ownerId);
 
     expect(await getImportJob(strangerId, jobId)).toBeNull();
+  });
+});
+
+describe("processImportJob — Facebook", () => {
+  it("imports a public reel caption into a NEEDS_REVIEW draft", async () => {
+    const ownerId = await createUser();
+    const jobId = await submitUrl(ownerId, FACEBOOK_REEL);
+
+    await processImportJob(jobId, {}, { fetchImpl: htmlFetcher(facebookPage(HEBREW_CAPTION)) });
+
+    const job = await getImportJob(ownerId, jobId);
+    expect(job?.status).toBe("COMPLETED");
+    expect(job?.recipeId).not.toBeNull();
+
+    const recipe = await prisma.recipe.findUniqueOrThrow({
+      where: { id: job?.recipeId ?? "" },
+      include: { ingredients: true, steps: true, sources: true },
+    });
+
+    expect(recipe.title).toBe("מתכון ללחמניות בשר הכי יפות וטעימות בעולם");
+    expect(recipe.status).toBe("NEEDS_REVIEW");
+    expect(recipe.language).toBe("he");
+    expect(recipe.ingredients).toHaveLength(15);
+    expect(recipe.steps).toHaveLength(2);
+
+    expect(recipe.sources[0]).toMatchObject({
+      platform: "facebook.com",
+      sourceType: "VIDEO",
+      externalId: "2235307077343513",
+      accessStatus: "SUCCESS",
+      sourceUrl: FACEBOOK_REEL,
+    });
+
+    const extraction = JSON.parse(recipe.extractionJson ?? "{}") as Record<string, unknown>;
+    expect(extraction.method).toBe("CAPTION");
+    expect(extraction.sourceUrl).toBe(FACEBOOK_REEL);
+  });
+
+  it("marks a login wall as a blocked import without creating a draft", async () => {
+    const ownerId = await createUser();
+    const jobId = await submitUrl(ownerId, FACEBOOK_REEL);
+
+    await processImportJob(jobId, {}, {
+      fetchImpl: htmlFetcher(
+        "<!doctype html><html><head><title>Facebook</title></head><body>עליך להתחבר כדי להמשיך</body></html>",
+      ),
+    });
+
+    const job = await getImportJob(ownerId, jobId);
+    expect(job?.status).toBe("BLOCKED");
+    expect(job?.errorCode).toBe("CAPTION_UNAVAILABLE");
+    expect(await prisma.recipe.count()).toBe(0);
+  });
+
+  it("keeps an unstructured caption as an editable draft instead of guessing", async () => {
+    const ownerId = await createUser();
+    const jobId = await submitUrl(ownerId, FACEBOOK_REEL);
+
+    await processImportJob(jobId, {}, { fetchImpl: htmlFetcher(facebookPage(UNSTRUCTURED_CAPTION)) });
+
+    const job = await getImportJob(ownerId, jobId);
+    expect(job?.status).toBe("COMPLETED");
+
+    const recipe = await prisma.recipe.findUniqueOrThrow({
+      where: { id: job?.recipeId ?? "" },
+      include: { ingredients: true },
+    });
+
+    expect(recipe.ingredients).toHaveLength(0);
+    expect(recipe.notes).toContain("משהו מטורף");
+    expect(recipe.status).toBe("NEEDS_REVIEW");
+
+    const extraction = JSON.parse(recipe.extractionJson ?? "{}") as Record<string, unknown>;
+    expect(extraction.warnings).toContain("no_sections_detected");
+  });
+
+  it("follows a recipe link found in the caption when the caption has no sections", async () => {
+    const ownerId = await createUser();
+    const jobId = await submitUrl(ownerId, FACEBOOK_REEL);
+
+    const fetchImpl: FetchLike = async (url) =>
+      url.hostname.includes("facebook")
+        ? fakeResponse(facebookPage(LINK_CAPTION))
+        : fakeResponse(RECIPE_HTML);
+
+    await processImportJob(jobId, {}, { fetchImpl });
+
+    const job = await getImportJob(ownerId, jobId);
+    expect(job?.status).toBe("COMPLETED");
+
+    const recipe = await prisma.recipe.findUniqueOrThrow({
+      where: { id: job?.recipeId ?? "" },
+      include: { sources: true },
+    });
+
+    expect(recipe.title).toBe("עוגת תפוזים");
+    const extraction = JSON.parse(recipe.extractionJson ?? "{}") as Record<string, unknown>;
+    expect(extraction.method).toBe("LINK_FROM_CAPTION");
   });
 });

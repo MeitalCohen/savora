@@ -6,6 +6,19 @@
  * ambiguous ("חופן", "2-3", "לפי הטעם") is stored verbatim with `quantity = null`.
  */
 
+/**
+ * Hebrew fraction words. "3 וחצי" (three and a half) and the unit-first idiom
+ * "כוס וחצי" (a cup and a half) are extremely common in Hebrew recipe captions.
+ */
+const HEBREW_FRACTIONS: Record<string, number> = {
+  חצי: 0.5,
+  וחצי: 0.5,
+  רבע: 0.25,
+  ורבע: 0.25,
+  שליש: 1 / 3,
+  ושליש: 1 / 3,
+};
+
 const UNICODE_FRACTIONS: Record<string, number> = {
   "½": 0.5,
   "⅓": 1 / 3,
@@ -54,9 +67,12 @@ function normalizeFractionGlyphs(text: string): string {
   return result.replace(/\s+/g, " ").trim();
 }
 
-/** Accepts "2", "1,5", "1.5", "1/2", "3/4", "1 1/2". Returns null for anything else. */
+/** Accepts "2", "1,5", "1.5", "1/2", "3/4", "1 1/2", "3 וחצי", "חצי", "רבע". */
 function toNumber(text: string): number | null {
   const cleaned = text.replace(",", ".").trim();
+
+  const hebrewWord = hebrewWordToNumber(cleaned);
+  if (hebrewWord !== null) return hebrewWord;
 
   const mixed = cleaned.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
   if (mixed) {
@@ -81,6 +97,18 @@ function toNumber(text: string): number | null {
   }
 
   return null;
+}
+
+/** "3 וחצי" -> 3.5 ; "חצי" -> 0.5 ; "רבע" -> 0.25. Null when not a Hebrew fraction phrase. */
+function hebrewWordToNumber(text: string): number | null {
+  const withWhole = text.match(/^(\d+)\s+(ו?חצי|ו?רבע|ו?שליש)$/);
+  if (withWhole) {
+    const fraction = HEBREW_FRACTIONS[withWhole[2]];
+    return round(Number(withWhole[1]) + fraction);
+  }
+
+  const wordOnly = HEBREW_FRACTIONS[text];
+  return wordOnly === undefined ? null : round(wordOnly);
 }
 
 function round(value: number): number {

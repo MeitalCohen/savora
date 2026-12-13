@@ -73,11 +73,13 @@ export default async function ImportJobPage({ params }: PageProps) {
             {job.errorMessage ?? he.errors.genericBody}
           </p>
           <p className="text-sm leading-relaxed text-muted">
-            {job.status === "BLOCKED"
-              ? he.import.blockedHint
-              : job.errorCode === "NO_STRUCTURED_RECIPE"
-                ? he.import.noStructuredHint
-                : he.import.failedHint}
+            {job.errorCode === "CAPTION_UNAVAILABLE"
+              ? he.import.captionUnavailableHint
+              : job.status === "BLOCKED"
+                ? he.import.blockedHint
+                : job.errorCode === "NO_STRUCTURED_RECIPE"
+                  ? he.import.noStructuredHint
+                  : he.import.failedHint}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <form action={retryImportAction}>

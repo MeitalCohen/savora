@@ -49,6 +49,15 @@ const UNIT_LEXICON = new Set(
     "סלסילות",
     "שן",
     "שיניים",
+    "שיני",
+    "גבעול",
+    "גבעולים",
+    "ראש",
+    "ראשים",
+    "צרור",
+    "צרורות",
+    "קורט",
+    "כוסיות",
     "עלה",
     "עלים",
     "פרוסה",
@@ -124,6 +133,10 @@ const QUANTITY_PATTERNS: RegExp[] = [
   /^(\d+(?:[.,]\d+)?\s*[-–—]\s*\d+(?:[.,]\d+)?)/,
   // "½"
   /^([½¼¾⅓⅔⅛⅜⅝⅞])/,
+  // "3 וחצי" / "2 ורבע" (Hebrew "and a half/quarter")
+  /^(\d+\s+(?:ו?חצי|ו?רבע|ו?שליש))/,
+  // "חצי" / "רבע" / "שליש" as a standalone word (lookahead keeps "חציל" out)
+  /^(ו?חצי|ו?רבע|ו?שליש)(?=\s|$)/,
   // "2" / "1.5" / "1,5"
   /^(\d+(?:[.,]\d+)?)/,
 ];
@@ -147,8 +160,17 @@ export function parseIngredientLine(input: string): ParsedIngredientLine {
 
   let quantity: string | null = null;
   let rest = line;
+  let unitLeads: string | null = null;
 
-  for (const pattern of QUANTITY_PATTERNS) {
+  // Hebrew/Arabic-style idiom where the unit comes first: "כוס וחצי מים", "כף ורבע סוכר".
+  const unitFirst = line.match(/^([^\s:]+)\s+(ו?חצי|ו?רבע)(?=\s|$)/);
+  if (unitFirst && isUnitToken(unitFirst[1])) {
+    unitLeads = unitFirst[1];
+    quantity = unitFirst[2].includes("חצי") ? "1.5" : "1.25";
+    rest = clean(line.slice(unitFirst[0].length));
+  }
+
+  for (const pattern of unitLeads ? [] : QUANTITY_PATTERNS) {
     const match = line.match(pattern);
     if (!match) continue;
     // The whole match is the quantity text: group 1 alone would truncate "1/2" to "1".
@@ -166,8 +188,10 @@ export function parseIngredientLine(input: string): ParsedIngredientLine {
   const firstToken = rest.split(/\s+/)[0] ?? "";
   const normalizedToken = normalizeUnitToken(firstToken);
 
-  if (normalizedToken !== "" && UNIT_LEXICON.has(normalizedToken)) {
-    unit = firstToken.replace(/[.,;:]+$/, "");
+  if (unitLeads !== null) {
+    unit = cleanUnit(unitLeads);
+  } else if (normalizedToken !== "" && UNIT_LEXICON.has(normalizedToken)) {
+    unit = cleanUnit(firstToken);
     name = clean(rest.slice(firstToken.length));
   }
 
@@ -185,12 +209,45 @@ export function parseIngredientLine(input: string): ParsedIngredientLine {
   };
 }
 
-function normalizeUnitToken(token: string): string {
+export function normalizeUnitToken(token: string): string {
   return token
+    .replace(/[״”“]/g, '"')
+    .replace(/[׳‘’]/g, "'")
     .toLowerCase()
     .replace(/[.,;:]+$/, "")
     .replace(/^["']+|["']+$/g, (quotes) => quotes)
     .trim();
+}
+
+export function isUnitToken(token: string): boolean {
+  return UNIT_LEXICON.has(normalizeUnitToken(token));
+}
+
+/**
+ * True when a line plausibly starts a recipe ingredient ("2 cups…", "כוס וחצי…", "חופן…").
+ * Used by the caption parser to tell ingredient lists from prose.
+ */
+export function looksLikeIngredientLine(line: string): boolean {
+  const value = line.trim();
+  if (value === "") return false;
+  if (QUANTITY_PATTERNS.some((pattern) => pattern.test(value))) return true;
+
+  const firstToken = value.split(/\s+/)[0] ?? "";
+  if (isUnitToken(firstToken)) return true;
+
+  // "Zucchini: 1 medium", "Smoked salmon: 100 g" — name first, amount after the colon.
+  const colon = value.match(/^([^:]{1,80}):\s*(.+)$/);
+  if (colon) {
+    const amount = colon[2].trim();
+    if (QUANTITY_PATTERNS.some((pattern) => pattern.test(amount))) return true;
+    return isUnitToken(amount.split(/\s+/)[0] ?? "");
+  }
+
+  return false;
+}
+
+function cleanUnit(value: string): string {
+  return value.replace(/[.,;:]+$/, "");
 }
 
 function cleanName(value: string): string {

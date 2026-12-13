@@ -17,6 +17,7 @@ export const IMPORT_ERROR_CODES = [
   "NOT_HTML",
   "TOO_MANY_REDIRECTS",
   "NO_STRUCTURED_RECIPE",
+  "CAPTION_UNAVAILABLE",
   "UNKNOWN",
 ] as const;
 
@@ -33,12 +34,13 @@ export const IMPORT_ERROR_MESSAGES: Record<ImportErrorCode, string> = {
   NOT_HTML: "הקישור לא מוביל לעמוד אינטרנט שאפשר לקרוא.",
   TOO_MANY_REDIRECTS: "הקישור מפנה יותר מדי פעמים.",
   NO_STRUCTURED_RECIPE: "לא נמצאו בעמוד נתוני מתכון מובנים (Schema.org), ולכן אי אפשר לייבא אותו אוטומטית עדיין.",
+  CAPTION_UNAVAILABLE: "לא הצלחנו לקרוא את הכיתוב של הפוסט. ייתכן שהוא לא ציבורי, או שפייסבוק מציג במקומו עמוד התחברות. אפשר להעתיק את תוכן המתכון ולהוסיף אותו ידנית.",
   UNKNOWN: "משהו השתבש בייבוא. אפשר לנסות שוב או להוסיף את המתכון ידנית.",
 };
 
 /** Which statuses mean "the import could not read the page" rather than "it broke". */
 export function isBlockedFailure(code: ImportErrorCode): boolean {
-  return code === "BLOCKED_URL" || code === "UNSAFE_PORT";
+  return code === "BLOCKED_URL" || code === "UNSAFE_PORT" || code === "CAPTION_UNAVAILABLE";
 }
 
 export class ImportFailure extends Error {

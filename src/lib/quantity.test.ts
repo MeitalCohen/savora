@@ -23,6 +23,21 @@ describe("parseQuantity", () => {
     expect(parseQuantity("½")).toEqual({ quantity: 0.5, originalQuantityText: "½" });
   });
 
+  it("parses Hebrew fraction words and keeps the original wording", () => {
+    expect(parseQuantity("3 וחצי")).toEqual({ quantity: 3.5, originalQuantityText: "3 וחצי" });
+    expect(parseQuantity("2 ורבע")).toEqual({ quantity: 2.25, originalQuantityText: "2 ורבע" });
+    expect(parseQuantity("חצי")).toEqual({ quantity: 0.5, originalQuantityText: "חצי" });
+    expect(parseQuantity("רבע")).toEqual({ quantity: 0.25, originalQuantityText: "רבע" });
+  });
+
+  it("does not mistake words that merely start like a fraction for one", () => {
+    expect(parseQuantity("חציל")).toEqual({ quantity: null, originalQuantityText: "חציל" });
+    expect(parseQuantity("רבעי עגבניות")).toEqual({
+      quantity: null,
+      originalQuantityText: "רבעי עגבניות",
+    });
+  });
+
   it("never invents a number for ambiguous wording", () => {
     expect(parseQuantity("חופן")).toEqual({ quantity: null, originalQuantityText: "חופן" });
     expect(parseQuantity("2-3")).toEqual({ quantity: null, originalQuantityText: "2-3" });

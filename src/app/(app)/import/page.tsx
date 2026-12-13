@@ -21,6 +21,10 @@ export default async function ImportPage() {
         <p className="mt-1 max-w-2xl text-sm text-muted">{he.import.subtitle}</p>
       </header>
 
+      <p className="max-w-2xl rounded-xl border border-line bg-surface px-4 py-3 text-sm leading-relaxed text-muted">
+        {he.import.facebookHint}
+      </p>
+
       <ImportForm />
 
       {recent.length > 0 ? (

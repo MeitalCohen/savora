@@ -55,6 +55,8 @@ export type SourceDto = {
   id: string;
   platform: string;
   sourceUrl: string;
+  /** Platform-specific id (Facebook post/reel id) when known. */
+  externalId: string | null;
   sourceType: SourceType;
   accessStatus: AccessStatus;
   sourceTitle: string | null;
@@ -393,6 +395,7 @@ function toDetail(row: DetailRow): RecipeDetailDto {
       id: source.id,
       platform: source.platform,
       sourceUrl: source.sourceUrl,
+      externalId: source.externalId,
       sourceType: source.sourceType,
       accessStatus: source.accessStatus,
       sourceTitle: source.sourceTitle,

@@ -58,8 +58,17 @@ describe("parseIngredientLine", () => {
   it("keeps a range as text instead of averaging it", () => {
     expect(parseIngredientLine("2-3 שיני שום")).toMatchObject({
       quantity: "2-3",
+      unit: "שיני",
+      name: "שום",
+      confidence: "HIGH",
+    });
+  });
+
+  it("keeps a range unknown when no unit follows", () => {
+    expect(parseIngredientLine("2-3 ביצים")).toMatchObject({
+      quantity: "2-3",
       unit: null,
-      name: "שיני שום",
+      name: "ביצים",
       confidence: "MEDIUM",
     });
   });
@@ -84,6 +93,52 @@ describe("parseIngredientLine", () => {
       quantity: null,
       unit: "כוס",
       confidence: "LOW",
+    });
+  });
+
+  it("parses the Hebrew idioms from a real Facebook caption", () => {
+    // "three and a half cups of flour (520 g)"
+    expect(parseIngredientLine("3 וחצי כוסות קמח (520 גרם)")).toMatchObject({
+      name: "קמח",
+      quantity: "3 וחצי",
+      unit: "כוסות",
+      notes: "520 גרם",
+      confidence: "HIGH",
+    });
+    // unit-first idiom: "a cup and a half of water"
+    expect(parseIngredientLine("כוס וחצי מים ( 250 מ״ל )")).toMatchObject({
+      name: "מים",
+      quantity: "1.5",
+      unit: "כוס",
+      notes: "250 מ״ל",
+    });
+    expect(parseIngredientLine("רבע כף פלפל שחור")).toMatchObject({
+      name: "פלפל שחור",
+      quantity: "רבע",
+      unit: "כף",
+    });
+    expect(parseIngredientLine("3 שיני שום קצוצות")).toMatchObject({
+      name: "שום קצוצות",
+      quantity: "3",
+      unit: "שיני",
+    });
+    expect(parseIngredientLine("כף שמרים")).toMatchObject({
+      name: "שמרים",
+      quantity: null,
+      unit: "כף",
+    });
+    expect(parseIngredientLine("700 גר בשר טחון")).toMatchObject({
+      name: "בשר טחון",
+      quantity: "700",
+      unit: "גר",
+    });
+  });
+
+  it("normalizes Hebrew quotes when matching units", () => {
+    expect(parseIngredientLine("1 מ״ל תמצית וניל")).toMatchObject({
+      name: "תמצית וניל",
+      quantity: "1",
+      unit: "מ״ל",
     });
   });
 
