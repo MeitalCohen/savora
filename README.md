@@ -628,6 +628,9 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 5 MB body, HTML only.
 npm test
 ```
 
+GitHub Actions runs `typecheck`, `lint`, and `test` on every push to `main` and on pull requests
+([workflow](.github/workflows/ci.yml)).
+
 671 Vitest tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
