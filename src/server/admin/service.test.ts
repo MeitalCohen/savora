@@ -15,6 +15,7 @@ import {
 } from "./service";
 
 async function resetDatabase(): Promise<void> {
+  await prisma.issueReport.deleteMany();
   await prisma.activityLog.deleteMany();
   // Cascades to recipes, import jobs, shopping lists, bot chats, and link codes.
   await prisma.user.deleteMany();
