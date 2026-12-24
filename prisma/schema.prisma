@@ -1,4 +1,4 @@
-// Prisma schema for the Recipe Library.
+// Prisma schema for Savora.
 //
 // Design notes:
 // - Enums are used for closed vocabularies (statuses, outcomes, source types). SQLite stores
@@ -23,14 +23,123 @@ datasource db {
 model User {
   id           String   @id @default(cuid())
   username     String   @unique
+  /// Sign-in identifier. Only the format is validated; there is no email verification.
+  email        String   @unique
   displayName  String
+  /// Optional emoji avatar. Null = render the initials of the display name instead.
+  avatar       String?
   /// scrypt hash in the form `scrypt$N$r$p$salt$hash`. Never logged.
   passwordHash String
+  /// Site admin: can view all users and the activity feed, and manage accounts.
+  isAdmin      Boolean   @default(false)
+  /// Set by an admin to block sign-in and new imports; cleared to re-enable the account.
+  disabledAt   DateTime?
+  /// Bumped on password reset or disable. Session tokens carry this value, so bumping it
+  /// revokes every previously issued session (including a token from before a disable/re-enable).
+  sessionVersion Int      @default(0)
   createdAt    DateTime @default(now())
 
-  recipes    Recipe[]
-  attempts   CookingAttempt[]
-  importJobs ImportJob[]
+  recipes           Recipe[]
+  categories        RecipeCategory[]
+  attempts          CookingAttempt[]
+  importJobs        ImportJob[]
+  conversationImports ConversationImport[]
+  aiUsageEvents     AiUsageEvent[]
+  shoppingLists     ShoppingList[]
+  shoppingListItems ShoppingListItem[]
+
+  /// Linked messaging identities (Telegram now, WhatsApp later) that may import as this owner.
+  botChats     BotChat[]
+  botLinkCodes BotLinkCode[]
+
+  /// Personal MCP bearer tokens (Meta Muse / AI clients). Only a SHA-256 hash is stored.
+  mcpTokens McpToken[]
+
+  /// Actions this user performed (or admin actions performed on them, via target fields).
+  activityLogs ActivityLog[]
+
+  /// "Report an issue / contact us" requests this user sent (survive account deletion).
+  issueReports IssueReport[] @relation("IssueReportReporter")
+  /// Requests this admin marked as handled.
+  resolvedIssueReports IssueReport[] @relation("IssueReportResolver")
+  /// Replies this user (or admin) wrote in issue-report conversations.
+  issueReportMessages IssueReportMessage[] @relation("IssueReportMessageAuthor")
+
+  /// Folders other users shared with this user.
+  categoryShares CategoryShare[] @relation("CategoryShareRecipient")
+}
+
+/// Immutable audit trail of user actions across the website, bot, and admin area.
+/// `userId` is the actor; `targetType`/`targetId`/`targetLabel` describe what was acted on.
+/// Rows survive user deletion (`userId` becomes null) so history is not lost.
+model ActivityLog {
+  id     String  @id @default(cuid())
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action ActivityAction
+
+  /// `recipe`, `import`, `shoppingList`, `botChat`, `mcpToken`, `user`, or `username`.
+  targetType  String?
+  targetId    String?
+  /// Human-readable snapshot of the target (e.g. the recipe title at the time).
+  targetLabel String?
+  /// Extra structured detail (channel, counts, error code, ...) as a JSON string.
+  metadataJson String?
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
+
+enum ActivityAction {
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  RECIPE_CREATED
+  RECIPE_UPDATED
+  RECIPE_APPROVED
+  RECIPE_TRASHED
+  RECIPE_RESTORED
+  RECIPE_PURGED
+  RECIPE_COOKED
+  IMPORT_SUBMITTED
+  IMPORT_COMPLETED
+  IMPORT_FAILED
+  SHOPPING_LIST_CREATED
+  SHOPPING_LIST_RENAMED
+  SHOPPING_LIST_DELETED
+  SHOPPING_LIST_CLEARED
+  SHOPPING_ITEMS_ADDED
+  SHOPPING_ITEM_ADDED
+  SHOPPING_ITEM_CHECKED
+  SHOPPING_ITEM_UNCHECKED
+  SHOPPING_ITEM_REMOVED
+  SHOPPING_CHECKED_CLEARED
+  TELEGRAM_LINKED
+  TELEGRAM_DISCONNECTED
+  MCP_TOKEN_CREATED
+  MCP_TOKEN_REVOKED
+  MCP_OAUTH_AUTHORIZED
+  MCP_OAUTH_REVOKED
+  USER_ENABLED
+  USER_DISABLED
+  USER_PASSWORD_RESET
+  USER_DELETED
+  USER_SIGNED_UP
+  USER_PROFILE_UPDATED
+  USER_EMAIL_CHANGED
+  USER_PASSWORD_CHANGED
+  ISSUE_REPORTED
+  ISSUE_STATUS_UPDATED
+  ISSUE_REPLIED
+  CATEGORY_CREATED
+  CATEGORY_RENAMED
+  CATEGORY_DELETED
+  CATEGORY_SHARED
+  CATEGORY_UNSHARED
 }
 
 enum RecipeStatus {
@@ -78,23 +187,79 @@ model Recipe {
   /// window (see TRASH_RETENTION_DAYS), and restorable until then.
   deletedAt        DateTime?
 
+  /// Optional user-defined folder. Null = not filed yet ("uncategorized"). A deleted folder
+  /// leaves its recipes in place (onDelete: SetNull).
+  categoryId String?
+  category   RecipeCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
   /// Raw extraction output kept separate from user edits (provenance / audit trail).
   extractionJson String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  ingredients     Ingredient[]
-  steps           InstructionStep[]
-  sources         RecipeSource[]
-  cookingAttempts CookingAttempt[]
-  importJobs      ImportJob[]
+  ingredients       Ingredient[]
+  steps             InstructionStep[]
+  sources           RecipeSource[]
+  cookingAttempts   CookingAttempt[]
+  importJobs        ImportJob[]
+  conversationCandidates ConversationCandidate[]
+  shoppingListItems ShoppingListItem[]
 
   @@index([ownerId, updatedAt])
   @@index([ownerId, status])
   @@index([ownerId, isFavorite])
   @@index([ownerId, deletedAt])
+  @@index([ownerId, categoryId])
+  @@index([categoryId])
   @@index([deletedAt])
+}
+
+/// A user-defined folder for organizing recipes ("עוגות", "מרקים", ...). Folders can be nested:
+/// `parentId` points at the containing folder (null = top level). Names are unique per owner
+/// within the same parent. Deleting a folder deletes its subfolders too; its recipes are moved
+/// to a chosen folder or unfiled (Recipe.categoryId -> null), never deleted.
+model RecipeCategory {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// Parent folder for nested folders. Null = top-level folder.
+  parentId String?
+  parent   RecipeCategory?  @relation("RecipeCategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children RecipeCategory[] @relation("RecipeCategoryTree")
+
+  /// Manual user input, trimmed and capped by the boundary schema.
+  name String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  recipes Recipe[]
+  shares  CategoryShare[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+  @@index([ownerId, parentId])
+}
+
+/// A folder-sharing grant: `userId` may view the folder's recipes and add recipes to it.
+/// With `includeSubfolders` the grant covers the whole subtree (resolved dynamically from the
+/// current tree). Only the folder owner can create or remove shares.
+model CategoryShare {
+  id         String         @id @default(cuid())
+  categoryId String
+  category   RecipeCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("CategoryShareRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  includeSubfolders Boolean @default(true)
+
+  createdAt DateTime @default(now())
+
+  @@unique([categoryId, userId])
+  @@index([userId])
 }
 
 model Ingredient {
@@ -138,6 +303,7 @@ enum SourceType {
   MANUAL
   VIDEO
   OTHER
+  AI_CHAT
 }
 
 enum AccessStatus {
@@ -173,6 +339,7 @@ enum InputChannel {
   TELEGRAM
   WEBSITE
   MANUAL
+  BOT
   OTHER
 }
 
@@ -189,6 +356,7 @@ enum ImportStage {
   FETCH_SOURCE
   DISCOVER_LINKS
   EXTRACT
+  FETCH_COMMENTS
   MERGE
   SAVE_DRAFT
   NOTIFY
@@ -217,6 +385,11 @@ model ImportJob {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   completedAt DateTime?
+
+  /// Per-chat notifications waiting to deliver this job's result (bot channels only).
+  botRequests BotImportRequest[]
+  /// Durable outbox row for the bot event published to RabbitMQ when this job finishes.
+  botEvent BotImportEvent?
 
   @@index([ownerId, status])
   @@index([submittedUrl])
@@ -247,4 +420,414 @@ model CookingAttempt {
   createdAt DateTime @default(now())
 
   @@index([recipeId, cookedAt])
+}
+
+/// A named shopping list. An owner can keep several (a week's shop, a party, a restock) and
+/// exports choose between creating a new one and merging into an existing one.
+model ShoppingList {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// Manual user input, trimmed and capped by the boundary schema.
+  name String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items ShoppingListItem[]
+
+  @@index([ownerId, createdAt])
+}
+
+/// One line of a shopping list.
+///
+/// Items are a **snapshot** of the recipe ingredient, not a live view: the list is what the cook
+/// takes shopping, so editing or deleting a recipe later must not silently rewrite it. `recipeId`
+/// is kept for navigation and `recipeTitle` for provenance, so every item can still name the
+/// recipe it is needed for after the recipe itself is gone (ON DELETE SET NULL).
+model ShoppingListItem {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  listId String
+  list   ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  recipeId    String?
+  recipe      Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  /// Title as it was when the item was added. Falls back in when the recipe is deleted.
+  recipeTitle String?
+
+  /// Insertion order inside the list, so the list keeps the order the recipes were added in.
+  position             Int
+  name                 String
+  /// Same "never invent a quantity" rules as Ingredient.quantity.
+  quantity             Decimal?
+  unit                 String?
+  originalQuantityText String?
+  notes                String?
+  isOptional           Boolean  @default(false)
+  /// Bought / already have it. Kept (and struck through) until cleared explicitly.
+  isChecked            Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([listId, position])
+  @@index([ownerId, isChecked])
+  @@index([recipeId])
+}
+
+// ---------------------------------------------------------------------------
+// Bot channels (Telegram now, WhatsApp later)
+// ---------------------------------------------------------------------------
+
+/// One linked chat/account on an external messaging channel. Binding is created by redeeming a
+/// short-lived link code generated by a signed-in website user, so every bot action has an owner.
+/// `channel` is a free string (`telegram`, `whatsapp`, ...) so adding a channel needs no migration.
+model BotChat {
+  id             String @id @default(cuid())
+  channel        String
+  /// Channel-native chat/account id (Telegram chat id as a string for now).
+  externalChatId String
+  ownerId        String
+  owner          User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  displayName String?
+  username    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  redeemedLinkCodes BotLinkCode[]
+  importRequests    BotImportRequest[]
+  session           BotSession?
+
+  @@unique([channel, externalChatId])
+  @@index([ownerId])
+}
+
+/// A one-time code that links a chat on `channel` to an owner. Generated from the website,
+/// redeemed by the bot with `/start <code>` (deep link) or `/link <code>`.
+model BotLinkCode {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  channel   String
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  usedByChatId String?
+  usedByChat   BotChat? @relation(fields: [usedByChatId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, channel])
+  @@index([expiresAt])
+}
+
+/// A personal MCP bearer token for one user. The plaintext is shown once when created; only its
+/// SHA-256 hash is stored. Revoking sets `revokedAt` (the row stays for last-used history).
+model McpToken {
+  id        String    @id @default(cuid())
+  ownerId   String
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  /// Short, non-secret display prefix, e.g. `savora_mcp_ab12`.
+  tokenPrefix String
+  label      String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([ownerId])
+  @@index([ownerId, revokedAt])
+}
+
+enum BotImportRequestStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+/// Durable link between a submitted import job and the chat that should receive its result.
+/// The bot process (or its restart recovery) claims PENDING rows before sending, so a webhook
+/// crash can never lose the notification and concurrent delivery attempts cannot double-send.
+model BotImportRequest {
+  id     String  @id @default(cuid())
+  chatId String
+  chat   BotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  jobId  String
+  job    ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  status    BotImportRequestStatus @default(PENDING)
+  attempts  Int                    @default(0)
+  lastError String?
+  notifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([chatId])
+  @@index([jobId])
+}
+
+/// Opaque per-chat conversation state for future interactive prompts (e.g. a pending
+/// "save to shopping list?" confirmation). Deliberately schema-free JSON text validated by the
+/// code that owns the flow.
+model BotSession {
+  id     String  @id @default(cuid())
+  chatId String  @unique
+  chat   BotChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  stateJson String
+  expiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Bot API events (RabbitMQ)
+// ---------------------------------------------------------------------------
+
+enum BotImportEventStatus {
+  PENDING
+  SENDING
+  PUBLISHED
+  FAILED
+}
+
+/// Durable outbox row for the event published to RabbitMQ when a bot API import finishes.
+/// Created at submission (for BOT-channel jobs only), claimed with PENDING -> SENDING, and
+/// retried by the worker until the broker confirms the publish. RabbitMQ fans the event out to
+/// every subscriber queue bound to the exchange; the site keeps no subscriber list.
+model BotImportEvent {
+  id     String    @id @default(cuid())
+  jobId  String    @unique
+  job    ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  status        BotImportEventStatus @default(PENDING)
+  attempts      Int                  @default(0)
+  lastError     String?
+  nextAttemptAt DateTime             @default(now())
+  publishedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+}
+
+// ---------------------------------------------------------------------------
+// AI conversation imports
+// ---------------------------------------------------------------------------
+
+enum ConversationInputKind {
+  PASTE
+  SHARE_LINK
+}
+
+enum ConversationImportStatus {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+  BLOCKED
+}
+
+enum ConversationImportStage {
+  READ_SOURCE
+  SEGMENT_RECIPES
+  EXTRACT_LOCAL
+  EXTRACT_AI
+  BUILD_CANDIDATES
+  DONE
+}
+
+enum ConversationCandidateStatus {
+  PENDING
+  SAVED
+  DISCARDED
+}
+
+/// One pasted conversation or ChatGPT share-link import. Unlike a URL ImportJob it can produce
+/// several candidate recipes; nothing is turned into a Recipe until the user explicitly saves.
+model ConversationImport {
+  id             String                    @id @default(cuid())
+  ownerId        String
+  owner          User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  inputKind      ConversationInputKind
+  /// Explicit per-import opt-in. When false, no text is sent to the AI provider.
+  useAi          Boolean                   @default(false)
+  sourceUrl      String?
+  status         ConversationImportStatus  @default(QUEUED)
+  stage          ConversationImportStage   @default(READ_SOURCE)
+
+  errorCode    String?
+  errorMessage String?
+
+  /// Raw conversation text (capped). Purged once every candidate is handled.
+  rawTranscript  String?
+  transcriptHash String?
+  /// Normalized turns, local/AI metadata, extras and warnings (JSON, validated with Zod).
+  extractionJson String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  candidates ConversationCandidate[]
+  aiUsageEvents AiUsageEvent[]
+
+  @@index([ownerId, createdAt])
+  @@index([ownerId, status])
+}
+
+/// One recorded AI provider call. Token counts come from the provider's usage payload; the
+/// estimated cost is computed at call time from configurable DeepSeek pricing. Rows survive
+/// conversation-import cleanup (importId becomes null) so the usage dashboard keeps history.
+model AiUsageEvent {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  importId String?
+  conversationImport ConversationImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+
+  /// `proposals` or `extraction`.
+  kind     String
+  provider String
+  model    String
+  /// `SUCCESS` or `FAILED`.
+  status   String @default("SUCCESS")
+
+  inputTokens  Int?
+  outputTokens Int?
+  totalTokens  Int?
+  cacheHitTokens  Int?
+  cacheMissTokens Int?
+  estimatedCostUsd Float?
+  durationMs Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, createdAt])
+  @@index([createdAt])
+  @@index([importId])
+}
+
+// ---------------------------------------------------------------------------
+// Issue reports / "contact us" request center
+// ---------------------------------------------------------------------------
+
+enum IssueReportCategory {
+  BUG
+  CONTENT
+  SUGGESTION
+  OTHER
+}
+
+enum IssueReportStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+/// One "report an issue / contact us" submission from a signed-in user. The admin Request
+/// Center (`/admin/requests`) lists every row. `userId` becomes null when the account is
+/// deleted, so the report and its captured error context survive.
+model IssueReport {
+  id     String  @id @default(cuid())
+  userId String?
+  user   User?   @relation("IssueReportReporter", fields: [userId], references: [id], onDelete: SetNull)
+
+  category IssueReportCategory @default(OTHER)
+  subject  String
+  message  String
+
+  /// Where the report came from: `MANUAL`, `ERROR_PAGE`, `IMPORT`, `CONVERSATION_IMPORT`.
+  /// A free string so adding a source never needs a migration.
+  source String @default("MANUAL")
+
+  /// Path or URL of the page the user was on when reporting.
+  pageUrl String?
+  /// Automatic error context captured by the form (stable code + human message).
+  errorCode    String?
+  errorMessage String?
+  userAgent    String?
+
+  status IssueReportStatus @default(OPEN)
+  /// Admin-only internal note shown in the request center.
+  adminNote String?
+
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolvedBy   User?     @relation("IssueReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Conversation replies after the original report. The report itself is the first message.
+  messages IssueReportMessage[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+enum IssueReportAuthorRole {
+  USER
+  ADMIN
+}
+
+/// One reply in an issue-report conversation. `authorRole` is a snapshot so the thread still
+/// reads correctly after the account is deleted (`authorId` becomes null); the report itself is
+/// always the first "user" message.
+model IssueReportMessage {
+  id       String      @id @default(cuid())
+  reportId String
+  report   IssueReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  authorId String?
+  author   User?   @relation("IssueReportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  authorRole IssueReportAuthorRole
+  body       String
+
+  createdAt DateTime @default(now())
+
+  @@index([reportId, createdAt])
+}
+
+/// A distinct recipe found in a conversation. Versions, diffs and change proposals live in
+/// validated JSON because they are always read and written together with the candidate.
+model ConversationCandidate {
+  id             String                 @id @default(cuid())
+  importId       String
+  conversationImport ConversationImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  position       Int
+  title          String
+  status         ConversationCandidateStatus @default(PENDING)
+  /// Version index chosen at save time (null until saved).
+  selectedVersion Int?
+  recipeId       String?
+  recipe         Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+
+  /// CandidateVersion[] (values, origin, diffs, change summaries).
+  versionsJson  String
+  /// ChangeProposal[] (source excerpts, patches, accepted/ignored state).
+  proposalsJson String?
+  warningsJson  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([importId, position])
+  @@index([recipeId])
 }

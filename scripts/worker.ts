@@ -12,8 +12,16 @@
 import "dotenv/config";
 
 import { prisma } from "@/server/db";
+import { purgeOldActivity } from "@/server/activity/service";
 import { processImportJob } from "@/server/import/pipeline";
+import { closeRabbitMqEventPublisher } from "@/server/events/rabbitmq";
+import { processPendingBotImportEvents } from "@/server/events/service";
 import { findNextPendingJob } from "@/server/import/service";
+import { processConversationImport } from "@/server/import/conversation/processor";
+import {
+  findNextPendingConversationImport,
+  purgeExpiredConversationImports,
+} from "@/server/import/conversation/service";
 import { purgeExpiredTrash } from "@/server/recipes/service";
 
 const POLL_INTERVAL_MS = positiveInt(process.env.WORKER_POLL_INTERVAL_MS, 2_000);
@@ -46,6 +54,37 @@ async function main(): Promise<void> {
       }
       const purged = await purgeExpiredTrash();
       if (purged > 0) console.log(`[worker] purged ${purged} expired trashed recipe(s)`);
+
+      const conversationImport = await findNextPendingConversationImport(
+        new Date(Date.now() - STALE_AFTER_MS),
+      );
+      if (conversationImport) {
+        const startedAt = Date.now();
+        await processConversationImport(conversationImport.id, { allowStaleMs: STALE_AFTER_MS });
+        console.log(
+          `[worker] conversation import ${conversationImport.id} finished in ${Date.now() - startedAt}ms`,
+        );
+        handled = true;
+      }
+
+      const purgedConversations = await purgeExpiredConversationImports();
+      if (purgedConversations > 0) {
+        console.log(`[worker] purged ${purgedConversations} expired conversation import(s)`);
+      }
+
+      const purgedActivity = await purgeOldActivity();
+      if (purgedActivity > 0) {
+        console.log(`[worker] purged ${purgedActivity} old activity row(s)`);
+      }
+
+      // Retry bot import events that could not be published to RabbitMQ (and recover rows stuck
+      // in SENDING after a crash).
+      const events = await processPendingBotImportEvents();
+      if (events.published > 0 || events.failed > 0 || events.retrying > 0) {
+        console.log(
+          `[worker] bot events: published ${events.published}, retrying ${events.retrying}, failed ${events.failed}`,
+        );
+      }
     } catch (error) {
       console.error("[worker] loop error", error);
     }
@@ -53,6 +92,7 @@ async function main(): Promise<void> {
     if (!handled) await sleep(POLL_INTERVAL_MS);
   }
 
+  await closeRabbitMqEventPublisher();
   await prisma.$disconnect();
   console.log("[worker] stopped");
 }

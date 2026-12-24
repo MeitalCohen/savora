@@ -54,6 +54,8 @@ describe("validateImportUrl — rejected URLs", () => {
       "http://100.64.0.1/recipe",
       "http://[fe80::1]/recipe",
       "http://[fc00::1]/recipe",
+      "http://[::127.0.0.1]/recipe",
+      "http://[64:ff9b::7f00:1]/recipe",
       "http://metadata.google.internal/",
       "http://instance-data/",
     ]) {
@@ -119,6 +121,12 @@ describe("isBlockedIpAddress", () => {
       "2001:db8::1",
       "::ffff:127.0.0.1",
       "::ffff:192.168.1.1",
+      "::127.0.0.1",
+      "64:ff9b::7f00:1",
+      "2002:7f00:1::",
+      "2001:0:0:0:0:0:7f00:1",
+      "fec0::1",
+      "::ffff:7f00:1",
       "not-an-ip",
     ]) {
       expect(isBlockedIpAddress(address), address).toBe(true);

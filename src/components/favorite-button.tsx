@@ -40,7 +40,7 @@ export function FavoriteButton({
         aria-label={optimisticFavorite ? he.favorite.remove : he.favorite.add}
         title={optimisticFavorite ? he.favorite.remove : he.favorite.add}
         className={cn(
-          "flex size-9 items-center justify-center rounded-full text-lg leading-none transition-colors",
+          "flex size-10 items-center justify-center rounded-full text-lg leading-none transition-colors",
           optimisticFavorite
             ? "text-star hover:bg-warning-soft"
             : "text-muted hover:bg-warning-soft hover:text-star",

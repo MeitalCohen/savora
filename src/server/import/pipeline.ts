@@ -2,15 +2,26 @@ import type { AccessStatus, ImportStage, SourceType } from "@/generated/prisma/e
 
 import type { RecipeFormValues } from "@/server/recipes/schema";
 import { prisma } from "@/server/db";
+import { logActivity } from "@/server/activity/service";
+import {
+  dispatchBotImportEvent,
+  type BotImportEventPublisher,
+} from "@/server/events/service";
 import { createRecipe } from "@/server/recipes/service";
 
-import { parseRecipeCaption } from "./caption-parser";
-import { buildDraftValues } from "./draft";
+import { parseRecipeCaption, type CaptionParse } from "./caption-parser";
+import { buildDraftValues, normalizeLanguage } from "./draft";
 import { isBlockedFailure, ImportFailure, toImportFailure } from "./errors";
 import { fetchHtml, type FetchLike } from "./fetcher";
 import { extractRecipeJsonLd } from "./jsonld";
+import { extractRecipeMicrodata } from "./microdata";
 import { extractHtmlLang, extractReadableText } from "./readable";
-import { fetchFacebookSource, isFacebookUrl } from "./sources/facebook";
+import {
+  fetchFacebookAuthorComments,
+  fetchFacebookSource,
+  isFacebookUrl,
+} from "./sources/facebook";
+import type { SourceComment, SourceContent } from "./sources/types";
 import { validateImportUrl } from "./url-guard";
 
 /**
@@ -22,7 +33,8 @@ import { validateImportUrl } from "./url-guard";
  * never process the same job twice.
  *
  * Source resolution is dispatched by platform:
- * - facebook.com -> Facebook adapter (public caption) -> deterministic caption parser
+ * - facebook.com -> Facebook adapter -> caption, then the post author's comments, then a recipe
+ *   link the author published. If none contains a recipe the job fails with RECIPE_NOT_FOUND.
  * - anything else -> generic webpage adapter -> Schema.org JSON-LD
  * Both then save a NEEDS_REVIEW draft through the same recipe domain service.
  */
@@ -30,6 +42,8 @@ import { validateImportUrl } from "./url-guard";
 export type ImportDeps = {
   fetchImpl?: FetchLike;
   now?: () => Date;
+  /** Bot event publishing is injectable so tests never need a live RabbitMQ broker. */
+  botEventPublisher?: BotImportEventPublisher;
 };
 
 export type ProcessOptions = {
@@ -78,7 +92,7 @@ export async function processImportJob(
 
   const job = await prisma.importJob.findUnique({
     where: { id: jobId },
-    select: { id: true, ownerId: true, submittedUrl: true },
+    select: { id: true, ownerId: true, submittedUrl: true, inputChannel: true },
   });
   if (!job) return;
 
@@ -97,7 +111,7 @@ export async function processImportJob(
     const resolved = await resolveDraft(job.submittedUrl, deps, advance, evidence);
 
     await advance("SAVE_DRAFT");
-    const recipeId = await createRecipe(job.ownerId, resolved.values);
+    const recipeId = await createRecipe(job.ownerId, resolved.values, { id: job.id });
 
     await prisma.recipe.update({
       where: { id: recipeId },
@@ -135,6 +149,15 @@ export async function processImportJob(
         extractionJson: JSON.stringify(evidence),
       },
     });
+    await logActivity({
+      userId: job.ownerId,
+      action: "IMPORT_COMPLETED",
+      targetType: "recipe",
+      targetId: recipeId,
+      targetLabel: resolved.values.title,
+      metadata: { jobId, channel: job.inputChannel },
+    });
+    await notifyImportFinished(jobId, deps, now);
   } catch (error) {
     const failure = toImportFailure(error, stage);
 
@@ -153,6 +176,37 @@ export async function processImportJob(
       .catch(() => {
         // If even this write fails the job stays RUNNING and the worker reclaims it as stale.
       });
+    await logActivity({
+      userId: job.ownerId,
+      action: "IMPORT_FAILED",
+      targetType: "import",
+      targetId: jobId,
+      targetLabel: job.submittedUrl,
+      metadata: {
+        jobId,
+        channel: job.inputChannel,
+        status: isBlockedFailure(failure.code) ? "BLOCKED" : "FAILED",
+        errorCode: failure.code,
+        errorMessage: failure.message,
+      },
+    });
+    await notifyImportFinished(jobId, deps, now);
+  }
+}
+
+/** Best-effort bot event publish after a job reaches a terminal status. Never fails the job. */
+async function notifyImportFinished(
+  jobId: string,
+  deps: ImportDeps,
+  now: () => Date,
+): Promise<void> {
+  try {
+    await dispatchBotImportEvent(jobId, {
+      publish: deps.botEventPublisher,
+      now: now(),
+    });
+  } catch (error) {
+    console.error(`[import] bot event dispatch for job ${jobId} failed outside the dispatcher`, error);
   }
 }
 
@@ -182,8 +236,10 @@ async function resolveWebpageDraft(
   await advance("EXTRACT");
   const readable = extractReadableText(page.html);
   const jsonLd = extractRecipeJsonLd(page.html);
+  const microdata = extractRecipeMicrodata(page.html);
+  const htmlLang = extractHtmlLang(page.html);
+
   Object.assign(evidence, {
-    method: "JSONLD",
     finalUrl: page.finalUrl,
     httpStatus: page.status,
     contentType: page.contentType,
@@ -195,37 +251,110 @@ async function resolveWebpageDraft(
     textExcerpt: readable.text.slice(0, 2_000),
     jsonLdScripts: jsonLd.scriptCount,
     jsonLdRecipes: jsonLd.recipeNodeCount,
+    microdataRecipes: microdata.recipeNodeCount,
   });
 
-  if (!jsonLd.recipe) throw new ImportFailure("NO_STRUCTURED_RECIPE", "EXTRACT");
+  // 1. Structured data: JSON-LD first (exact), then Schema.org microdata/RDFa.
+  const structured = jsonLd.recipe ?? microdata.recipe;
+  if (structured) {
+    const draft = buildDraftValues({
+      recipe: structured,
+      pageTitle: readable.title,
+      pageUrl: page.finalUrl,
+      htmlLang,
+    });
 
-  const draft = buildDraftValues({
-    recipe: jsonLd.recipe,
-    pageTitle: readable.title,
-    pageUrl: page.finalUrl,
-    htmlLang: extractHtmlLang(page.html),
-  });
-  if (!draft) throw new ImportFailure("NO_STRUCTURED_RECIPE", "EXTRACT");
+    if (draft) {
+      Object.assign(evidence, {
+        method: jsonLd.recipe ? "JSONLD" : "MICRODATA",
+        warnings: draft.warnings,
+        author: draft.author,
+        ingredientCount: draft.counts.ingredients,
+        stepCount: draft.counts.steps,
+        extracted: structured,
+      });
 
-  Object.assign(evidence, {
-    warnings: draft.warnings,
-    author: draft.author,
-    ingredientCount: draft.counts.ingredients,
-    stepCount: draft.counts.steps,
-    extracted: jsonLd.recipe,
-  });
+      return {
+        values: draft.values,
+        source: {
+          title: draft.values.title,
+          author: draft.author,
+          sourceType: "RECIPE_WEBPAGE",
+          externalId: null,
+          accessStatus: "SUCCESS",
+        },
+        warnings: draft.warnings,
+      };
+    }
+  }
 
-  return {
-    values: draft.values,
-    source: {
-      title: draft.values.title,
-      author: draft.author,
-      sourceType: "RECIPE_WEBPAGE",
-      externalId: null,
-      accessStatus: "SUCCESS",
-    },
-    warnings: draft.warnings,
-  };
+  // 2. Many recipe sites publish no structured data at all. The visible page text is already
+  //    extracted (article/main first); the same deterministic parser used for captions picks up
+  //    "מצרכים" / "Ingredients" sections. Nothing is invented, and the draft is NEEDS_REVIEW.
+  let parsed = parseRecipeCaption(readable.text);
+  let usedText = readable.text;
+  let textScope: "main" | "body" = "main";
+
+  // Some themes put comments or a sidebar in the first <article> and the recipe elsewhere.
+  // If the preferred scope yields nothing, try the whole (noise-stripped) body.
+  if (!parsed) {
+    const bodyReadable = extractReadableText(page.html, undefined, "body");
+    if (bodyReadable.text !== readable.text) {
+      const bodyParsed = parseRecipeCaption(bodyReadable.text);
+      if (bodyParsed) {
+        parsed = bodyParsed;
+        usedText = bodyReadable.text;
+        textScope = "body";
+      }
+    }
+  }
+
+  if (parsed) {
+    const pageTitle = (readable.title ?? parsed.title).trim().slice(0, 200);
+    const title = pageTitle !== "" ? pageTitle : "מתכון מייבוא";
+    const warnings = parsed.warnings;
+
+    Object.assign(evidence, {
+      method: "PAGE_TEXT",
+      textScope,
+      textLength: usedText.length,
+      textExcerpt: usedText.slice(0, 2_000),
+      sections: parsed.sections,
+      ingredientCount: parsed.ingredients.length,
+      stepCount: parsed.steps.length,
+      warnings,
+    });
+
+    return {
+      values: {
+        title,
+        description: parsed.description,
+        status: "NEEDS_REVIEW",
+        language: htmlLang ? normalizeLanguage(null, htmlLang) : parsed.language,
+        prepTime: "",
+        cookTime: "",
+        totalTime: "",
+        servings: "",
+        difficulty: "",
+        notes: "",
+        sourceUrl: page.finalUrl,
+        categoryId: "",
+        newCategoryName: "",
+        ingredients: parsed.ingredients,
+        steps: parsed.steps,
+      },
+      source: {
+        title,
+        author: null,
+        sourceType: "RECIPE_WEBPAGE",
+        externalId: null,
+        accessStatus: "SUCCESS",
+      },
+      warnings,
+    };
+  }
+
+  throw new ImportFailure("NO_STRUCTURED_RECIPE", "EXTRACT");
 }
 
 async function resolveFacebookDraft(
@@ -239,7 +368,6 @@ async function resolveFacebookDraft(
 
   await advance("EXTRACT");
   Object.assign(evidence, {
-    method: "CAPTION",
     platform: content.platform,
     finalUrl: content.finalUrl,
     sourceType: content.sourceType,
@@ -249,96 +377,219 @@ async function resolveFacebookDraft(
     captionLength: content.text.length,
     captionExcerpt: content.text.slice(0, 2_000),
     captionLinks: content.links,
+    visibleCommentCount: content.visibleCommentCount ?? 0,
+    authorCommentCount: content.authorComments?.length ?? 0,
+    authorAliases: content.authorAliases ?? [],
+    commentsUrl: content.commentsUrl ?? null,
   });
 
-  // No caption at all: the post is not public (login wall / friends-only).
-  if (content.accessStatus !== "SUCCESS" || content.text.trim().length < 20) {
-    throw new ImportFailure("CAPTION_UNAVAILABLE", "EXTRACT");
+  // 1. Caption: the video description / post text.
+  const captionParsed = parseRecipeCaption(content.text);
+  if (captionParsed) {
+    Object.assign(evidence, {
+      method: "CAPTION",
+      sections: captionParsed.sections,
+      ingredientCount: captionParsed.ingredients.length,
+      stepCount: captionParsed.steps.length,
+      warnings: captionParsed.warnings,
+    });
+
+    return parsedDraft({
+      parsed: captionParsed,
+      text: content.text,
+      sourceUrl: content.finalUrl,
+      sourceType: content.sourceType,
+      externalId: content.externalId,
+      sourceAuthor: content.author,
+      accessStatus: content.accessStatus,
+    });
   }
 
-  const parsed = parseRecipeCaption(content.text);
+  // 2. Comments written by the same account that published the post — a top-level comment or a
+  //    nested reply. Anything else in the thread is ignored on purpose.
+  await advance("FETCH_COMMENTS");
+  const scan = await scanAuthorComments(content, deps, evidence);
+  const comments = scan.comments;
 
-  if (parsed) {
-    const title = parsed.title !== "" ? parsed.title : firstLine(content.text);
-    const warnings = parsed.warnings;
+  for (const comment of comments) {
+    const parsed = parseRecipeCaption(comment.text);
+    if (!parsed) continue;
 
     Object.assign(evidence, {
+      method: "COMMENT",
       sections: parsed.sections,
       ingredientCount: parsed.ingredients.length,
       stepCount: parsed.steps.length,
-      warnings,
+      warnings: parsed.warnings,
+      commentSource: {
+        id: comment.id,
+        author: comment.author,
+        isReply: comment.isReply,
+        excerpt: comment.text.slice(0, 500),
+      },
     });
 
-    return {
-      values: {
-        title,
-        description: parsed.description,
-        status: "NEEDS_REVIEW",
-        language: parsed.language,
-        prepTime: "",
-        cookTime: "",
-        totalTime: "",
-        servings: "",
-        difficulty: "",
-        notes: "",
-        sourceUrl: content.finalUrl,
-        ingredients: parsed.ingredients,
-        steps: parsed.steps,
-      },
-      source: {
-        title,
-        author: content.author,
-        sourceType: content.sourceType,
-        externalId: content.externalId,
-        accessStatus: content.accessStatus,
-      },
-      warnings,
-    };
+    return parsedDraft({
+      parsed,
+      text: comment.text,
+      sourceUrl: content.finalUrl,
+      sourceType: "COMMENT",
+      externalId: content.externalId,
+      sourceAuthor: comment.author ?? content.author,
+      accessStatus: "SUCCESS",
+    });
   }
 
-  // No recognizable sections. Before falling back to raw text, try a link inside the caption
-  // (creators often post the full recipe on their site) — the brief's link-discovery step.
-  if (content.links.length > 0) {
-    await advance("DISCOVER_LINKS");
-    const linked = await tryLinkedRecipe(content.links[0], deps);
-    if (linked) {
-      Object.assign(evidence, linked.evidence, {
-        method: "LINK_FROM_CAPTION",
-        linkFallback: content.links[0],
+  // A login wall / non-public post exposes neither a caption nor comments nor an owner name.
+  const readable =
+    content.text.trim().length > 0 ||
+    (content.visibleCommentCount ?? 0) > 0 ||
+    scan.visibleCount > 0 ||
+    comments.length > 0 ||
+    (content.authorAliases?.length ?? 0) > 0 ||
+    scan.aliases.length > 0;
+
+  if (!readable) throw new ImportFailure("CAPTION_UNAVAILABLE", "EXTRACT");
+
+  // 3. A recipe link published by the author — in the caption or in one of their comments.
+  await advance("DISCOVER_LINKS");
+  const links = collectAuthorLinks(content, comments);
+  const linkAttempts: string[] = [];
+
+  if (links.length > 0) {
+    Object.assign(evidence, {
+      linkCandidates: links.map((link) => ({ url: link.url, origin: link.origin })),
+    });
+  }
+
+  for (const link of links) {
+    linkAttempts.push(link.url);
+    const linked = await tryLinkedRecipe(link.url, deps);
+    if (!linked) continue;
+
+    Object.assign(evidence, linked.evidence, {
+      method: link.origin === "COMMENT" ? "LINK_FROM_COMMENT" : "LINK_FROM_CAPTION",
+      linkFallback: link.url,
+      linkOrigin: link.origin,
+      linkAttempts,
+    });
+
+    return { values: linked.values, source: linked.source, warnings: linked.warnings };
+  }
+
+  if (linkAttempts.length > 0) Object.assign(evidence, { linkAttempts });
+
+  // 4. Nothing anywhere: the UI reports this as a "recipe not found" failure.
+  throw new ImportFailure("RECIPE_NOT_FOUND", "DISCOVER_LINKS");
+}
+
+/** Follows the author's comments visible on the page, or fetches the page with a fuller thread. */
+async function scanAuthorComments(
+  content: SourceContent,
+  deps: ImportDeps,
+  evidence: Evidence,
+): Promise<{ comments: SourceComment[]; visibleCount: number; aliases: string[] }> {
+  let comments = content.authorComments ?? [];
+  let visibleCount = content.visibleCommentCount ?? 0;
+  let aliases = content.authorAliases ?? [];
+
+  if (comments.length === 0 && content.commentsUrl) {
+    try {
+      const scan = await fetchFacebookAuthorComments({
+        url: content.commentsUrl,
+        aliases,
+        fetchImpl: deps.fetchImpl,
       });
-      return { values: linked.values, source: linked.source, warnings: linked.warnings };
+      comments = scan.comments;
+      visibleCount = scan.visibleCount;
+      aliases = scan.aliases;
+      Object.assign(evidence, {
+        commentPageUrl: content.commentsUrl,
+        commentPageVisibleCount: scan.visibleCount,
+        authorCommentCount: comments.length,
+        authorAliases: aliases,
+      });
+    } catch (error) {
+      Object.assign(evidence, {
+        commentPageUrl: content.commentsUrl,
+        commentFetchError: error instanceof Error ? error.message : "unknown",
+      });
     }
   }
 
-  // Honest fallback: keep the caption verbatim as a draft the user can structure themselves.
-  const title = firstLine(content.text).slice(0, 200);
-  const warnings = ["no_sections_detected"];
-  Object.assign(evidence, { warnings });
+  if (comments.length > 0) {
+    Object.assign(evidence, {
+      authorCommentCount: comments.length,
+      commentExcerpts: comments.slice(0, 5).map((comment) => ({
+        author: comment.author,
+        isReply: comment.isReply,
+        excerpt: comment.text.slice(0, 500),
+        links: comment.links,
+      })),
+    });
+  }
+
+  return { comments, visibleCount, aliases };
+}
+
+type AuthorLink = { url: string; origin: "CAPTION" | "COMMENT" };
+
+/** External links the author published, caption first then their comments, deduped. */
+function collectAuthorLinks(content: SourceContent, comments: SourceComment[]): AuthorLink[] {
+  const links: AuthorLink[] = [];
+  const seen = new Set<string>();
+
+  const push = (url: string, origin: AuthorLink["origin"]): void => {
+    if (seen.has(url)) return;
+    seen.add(url);
+    links.push({ url, origin });
+  };
+
+  for (const url of content.links) push(url, "CAPTION");
+  for (const comment of comments) {
+    for (const url of comment.links) push(url, "COMMENT");
+  }
+
+  return links.slice(0, 10);
+}
+
+function parsedDraft(options: {
+  parsed: CaptionParse;
+  text: string;
+  sourceUrl: string;
+  sourceType: SourceType;
+  externalId: string | null;
+  sourceAuthor: string | null;
+  accessStatus: AccessStatus;
+}): ResolvedDraft {
+  const title = options.parsed.title !== "" ? options.parsed.title : firstLine(options.text);
 
   return {
     values: {
-      title: title !== "" ? title : "מתכון מייבוא",
-      description: "",
+      title,
+      description: options.parsed.description,
       status: "NEEDS_REVIEW",
-      language: /[\u0590-\u05ff]/.test(content.text) ? "he" : "en",
+      language: options.parsed.language,
       prepTime: "",
       cookTime: "",
       totalTime: "",
       servings: "",
       difficulty: "",
-      notes: content.text.slice(0, 4000),
-      sourceUrl: content.finalUrl,
-      ingredients: [],
-      steps: [],
+      notes: "",
+      sourceUrl: options.sourceUrl,
+      categoryId: "",
+      newCategoryName: "",
+      ingredients: options.parsed.ingredients,
+      steps: options.parsed.steps,
     },
     source: {
-      title: title !== "" ? title : "מתכון מייבוא",
-      author: content.author,
-      sourceType: content.sourceType,
-      externalId: content.externalId,
-      accessStatus: content.accessStatus,
+      title,
+      author: options.sourceAuthor,
+      sourceType: options.sourceType,
+      externalId: options.externalId,
+      accessStatus: options.accessStatus,
     },
-    warnings,
+    warnings: options.parsed.warnings,
   };
 }
 

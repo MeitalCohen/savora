@@ -1,5 +1,6 @@
 import { prisma } from "@/server/db";
 import { he } from "@/lib/i18n/he";
+import { logActivity } from "@/server/activity/service";
 import type { RecipeFormValues } from "@/server/recipes/schema";
 import { createRecipe } from "@/server/recipes/service";
 
@@ -10,10 +11,11 @@ import { validateImportUrl } from "./url-guard";
  * Import a recipe from text the user pasted themselves.
  *
  * Why this exists: a recipe often lives in a comment (or a nested reply) rather than in the
- * post caption, and Facebook does not serve comment bodies to anonymous clients — only
- * authenticated Graph API access with the right permissions could read them, which this project
- * deliberately does not do (ADR 0003). So the compliant flow is: the user copies the comment and
- * pastes it here, and the same deterministic caption parser turns it into a draft.
+ * post caption, and Facebook only server-renders a handful of top comments to anonymous clients.
+ * The pipeline now looks for the post author's visible comments (and links in them) before giving
+ * up, but the full thread still needs an authorized API or the owner's own copy-paste — which this
+ * project deliberately does not automate (ADR 0003). So the compliant flow remains: the user copies
+ * the comment and pastes it here, and the same deterministic caption parser turns it into a draft.
  *
  * Provenance is kept: the pasted text is stored as evidence on the recipe, and when a post URL is
  * supplied the source row is recorded as a COMMENT of that post.
@@ -60,6 +62,8 @@ export async function importPastedRecipe(input: {
         difficulty: "",
         notes: "",
         sourceUrl,
+        categoryId: "",
+        newCategoryName: "",
         ingredients: parsed.ingredients,
         steps: parsed.steps,
       }
@@ -76,11 +80,22 @@ export async function importPastedRecipe(input: {
         // Nothing parsable: keep the pasted text verbatim so no content is lost.
         notes: text.slice(0, 4000),
         sourceUrl,
+        categoryId: "",
+        newCategoryName: "",
         ingredients: [],
         steps: [],
       };
 
   const recipeId = await createRecipe(input.ownerId, values);
+
+  await logActivity({
+    userId: input.ownerId,
+    action: "RECIPE_CREATED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: values.title,
+    metadata: { method: "PASTED" },
+  });
 
   await prisma.recipe.update({
     where: { id: recipeId },

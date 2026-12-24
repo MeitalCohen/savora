@@ -3,11 +3,11 @@
 - **Status:** Accepted
 - **Date:** 2026-12-10
 - **Scope:** Phase 0–2 (project skeleton, recipe domain, website MVP)
-- **Brief:** [`docs/PROJECT_BRIEF_RECIPE_LIBRARY.md`](../PROJECT_BRIEF_RECIPE_LIBRARY.md)
+- **Brief:** [`docs/PROJECT_BRIEF_SAVORA.md`](../PROJECT_BRIEF_SAVORA.md)
 
 ## Context
 
-A single-user, Hebrew-first recipe library with three axes that must stay independent: input
+Savora is a single-user, Hebrew-first recipe library with three axes that must stay independent: input
 channels (website now, Telegram later), source platforms (generic webpages, later Facebook), and
 the recipe domain itself. The first release must be useful with **no** AI and **no** social
 platform access: manual entry, editing, search, and recording cooking outcomes.
@@ -160,9 +160,11 @@ Hebrew well on macOS and Linux. If a brand font is wanted later, self-host it.
 `docker compose` with a named volume for `/data`, migrations applied on start, health probe at
 `/api/health`.
 
-**Why:** "copy the repo, `docker compose up -d --build`, done" is the maintenance target for a
-home Pi. The image keeps dev dependencies because the Prisma CLI is needed for `migrate deploy`;
-`output: "standalone"` is the documented future size optimization.
+**Why:** "copy the generated `deploy/` folder (or the repo), `docker compose up -d --build`, done"
+is the maintenance target for a home Pi; `npm run deploy:prepare` builds that self-contained folder
+with the website, bot, worker, and Compose files but without tests. The image keeps dev
+dependencies because the Prisma CLI is needed for `migrate deploy`; `output: "standalone"` is the
+documented future size optimization.
 
 **Cost:** larger image (~1GB) than a standalone build, and the container runs as root with a
 root-owned volume. Acceptable for a private LAN appliance; tighten if it ever faces the internet.

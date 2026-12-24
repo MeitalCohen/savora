@@ -1,37 +1,113 @@
 @import "tailwindcss";
 
+/* `dark` is driven by a class on <html> (set before paint by the root layout script), so the
+   user's explicit choice and the OS preference can both be honoured without a flash. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+
+  --paper: #faf7f2;
+  --surface: #ffffff;
+  --ink: #221d18;
+  --muted: #6b6259;
+  --line: #e7ded2;
+  --accent: #9a4a1f;
+  --accent-strong: #7f3a14;
+  --accent-soft: #fbe9df;
+  --on-accent: #ffffff;
+  --success: #1f6b45;
+  --success-soft: #e3f3e9;
+  --on-success: #ffffff;
+  --danger: #9b2c2c;
+  --danger-soft: #fdeceb;
+  --warning: #8a5a00;
+  --warning-soft: #fdf0d5;
+  --star: #a16207;
+  /* Extra folder-tag colors (in addition to accent/success/warning/danger). */
+  --cat-blue: #1d4ed8;
+  --cat-blue-soft: #dbeafe;
+  --cat-teal: #0f766e;
+  --cat-teal-soft: #ccfbf1;
+  --cat-purple: #7e22ce;
+  --cat-purple-soft: #f3e8ff;
+  --cat-pink: #be185d;
+  --cat-pink-soft: #fce7f3;
+  --shadow-card: 0 1px 2px rgb(34 29 24 / 0.04);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --paper: #12100d;
+  --surface: #1c1814;
+  --ink: #f4ede4;
+  --muted: #b4a798;
+  --line: #352c24;
+  --accent: #e3894f;
+  --accent-strong: #f2a271;
+  --accent-soft: #3a2318;
+  --on-accent: #1c1109;
+  --success: #7ccfa0;
+  --success-soft: #16311f;
+  --on-success: #0e1f14;
+  --danger: #f19b97;
+  --danger-soft: #3a1b1b;
+  --warning: #e6b865;
+  --warning-soft: #34280f;
+  --star: #f1c75b;
+  --cat-blue: #93c5fd;
+  --cat-blue-soft: #1e3a5f;
+  --cat-teal: #5eead4;
+  --cat-teal-soft: #123b36;
+  --cat-purple: #d8b4fe;
+  --cat-purple-soft: #3b1d52;
+  --cat-pink: #f9a8d4;
+  --cat-pink-soft: #4a1933;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
 @theme {
   /* Hebrew-first font stack: system fonts guarantee Hebrew glyphs with no network fetch. */
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew",
     "Rubik", "Heebo", Arial, sans-serif;
+}
 
-  --color-paper: #faf7f2;
-  --color-surface: #ffffff;
-  --color-ink: #221d18;
-  --color-muted: #6b6259;
-  --color-line: #e7ded2;
-  --color-accent: #9a4a1f;
-  --color-accent-strong: #7f3a14;
-  --color-accent-soft: #fbe9df;
-  --color-success: #1f6b45;
-  --color-success-soft: #e3f3e9;
-  --color-danger: #9b2c2c;
-  --color-danger-soft: #fdeceb;
-  --color-warning: #8a5a00;
-  --color-star: #a16207;
-  --color-warning-soft: #fdf0d5;
+/* `inline` maps the utilities to the runtime variables above, so switching `:root`/`.dark`
+   restyles the whole app without rebuilding. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-on-success: var(--on-success);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-star: var(--star);
 }
 
 @layer base {
   html {
-    color-scheme: light;
+    background-color: var(--paper);
+    /* Keep content clear of the sticky header when a route or anchor scrolls to the top. */
+    scroll-padding-top: 5rem;
   }
 
   body {
-    background-color: var(--color-paper);
-    color: var(--color-ink);
+    background-color: var(--paper);
+    color: var(--ink);
     font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1,
@@ -41,49 +117,67 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
     border-radius: 6px;
   }
 
   ::selection {
-    background-color: var(--color-accent-soft);
+    background-color: var(--accent-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 @layer components {
   .card {
     @apply rounded-2xl border border-line bg-surface;
-    box-shadow: 0 1px 2px rgb(34 29 24 / 0.04);
+    box-shadow: var(--shadow-card);
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors;
     @apply disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors;
     @apply hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors;
     @apply hover:bg-paper disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-4 py-2 text-sm font-medium text-danger transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-4 py-2 text-sm font-medium text-danger transition-colors;
     @apply hover:border-danger/60 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-muted transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-muted transition-colors;
     @apply hover:bg-paper hover:text-ink;
   }
 
+  /* Square icon-only control (header, cards): 44px touch target on every pointer type. */
+  .nav-icon {
+    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors;
+    @apply hover:bg-paper hover:text-ink active:bg-accent-soft active:text-accent;
+  }
+
   .field {
-    @apply w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink;
+    /* 16px on phones prevents iOS Safari's focus zoom; scaled down from `sm` upward. */
+    @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base text-ink sm:text-sm;
     @apply placeholder:text-muted/70 focus:border-accent focus:outline-none;
   }
 

@@ -65,9 +65,10 @@ fetcher rather than calling a local server. That is a deliberate, tested trade-o
 
 ### D3 — Fetch policy is explicit and bounded
 
-Redirects ≤ 3 (each re-validated), 10 s deadline (`IMPORT_TIMEOUT_MS`), 2 MB body cap
-(`IMPORT_MAX_BYTES`, checked via `content-length` *and* while streaming), HTML content types
-only, an honest `RecipeLibraryBot` user agent (`IMPORT_USER_AGENT`), no cookies, no auth, no
+Redirects ≤ 3 (each re-validated), 10 s deadline (`IMPORT_TIMEOUT_MS`), 5 MB body cap
+(`IMPORT_MAX_BYTES`, raised from 2 MB on 2026-12-16; checked via `content-length` *and* while
+streaming), HTML content types
+only, an honest `SavoraBot` user agent (`IMPORT_USER_AGENT`), no cookies, no auth, no
 retries.
 
 **Not implemented: `robots.txt` enforcement.** Rationale: this is a single-user archive where
@@ -124,3 +125,20 @@ failed attempt stays visible as history.
   paste-text fallback yet, no Facebook/Instagram adapter, no duplicate detection, failure
   classification is coarse (one error code per job), and the worker has no metrics or back-off
   beyond a fixed poll interval.
+
+## Update (2026-12-16) — visible page text and microdata are extraction sources; 5 MB cap
+
+- Generic web imports now extract in three layers: JSON-LD Recipe, Schema.org microdata / simple
+  RDFa, then visible page text parsed by the same deterministic section parser used for captions.
+  This does not relax "never invent": only recognized headings/lines become fields, drafts stay
+  `NEEDS_REVIEW`, and missing values stay empty. D4's "no JSON-LD means no draft" is superseded.
+- The text extractor removes comment areas and common chrome; when the first `<article>` yields no
+  recipe it retries the whole noise-stripped `<body>` (themes that put comments/sidebars in the
+  first article). Checkbox bullets (`▢`, `☐`, …) are stripped like `-`/`•`.
+- The default body cap rose from 2 MB to 5 MB (`IMPORT_MAX_BYTES`), because real recipe blogs and
+  Facebook post pages routinely serve 3–3.6 MB of HTML; the timeout, redirect, and content-type
+  limits are unchanged.
+- Evidence gains `microdataRecipes`, the chosen `method` (`JSONLD` / `MICRODATA` / `PAGE_TEXT`),
+  and `textScope` (`main` / `body`).
+- Still out of scope: JS-rendered recipes, `robots.txt`, AI extraction, and sites that block the
+  fetcher's honest user agent.

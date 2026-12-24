@@ -1,59 +1,131 @@
 /**
  * Minimal in-memory login throttle.
  *
- * Deliberately simple: this is a single-user personal app, so a Map in module scope is
- * enough to stop casual password guessing. It resets on restart and is per-process,
- * which is documented as a known limitation (a real deployment would move it to the
- * database or a shared store).
+ * An attempt is reserved **synchronously, before** the async database lookup and scrypt check.
+ * That ordering is what makes the limit real: checking first and recording the failure later
+ * lets a concurrent burst all pass the check while the first password hash is still running.
+ *
+ * Two windows are enforced:
+ * - per sign-in email: 5 failures per 15 minutes, so one account cannot be ground through passwords;
+ * - process-wide: 120 failures per 15 minutes, which bounds the scrypt/DB work an attacker can
+ *   force with a fresh email on every request.
+ *
+ * Still a deliberately small, per-process in-memory store: a restart resets it and multiple app
+ * replicas do not share it. The map is bounded so rotating emails cannot grow memory forever.
  */
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 5;
+export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+export const MAX_LOGIN_ATTEMPTS = 5;
+export const MAX_GLOBAL_LOGIN_ATTEMPTS = 120;
 const MAX_KEYS = 1000;
 
 type Entry = { count: number; resetAt: number };
 
-const attempts = new Map<string, Entry>();
-
 export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
 
-export function checkLoginRateLimit(key: string): RateLimitResult {
-  pruneIfNeeded();
-  const entry = attempts.get(key);
-  const now = Date.now();
+class AttemptWindow {
+  private readonly entries = new Map<string, Entry>();
 
-  if (!entry || entry.resetAt <= now) return { allowed: true, retryAfterSeconds: 0 };
-  if (entry.count < MAX_ATTEMPTS) return { allowed: true, retryAfterSeconds: 0 };
+  constructor(private readonly maxEntries: number) {}
 
-  return {
-    allowed: false,
-    retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000),
-  };
-}
+  /**
+   * Reserves one attempt for `key` and increments its counter before any async work happens.
+   * Returns allowed=false once `maxAttempts` reservations fill the current window.
+   */
+  reserve(key: string, maxAttempts: number, windowMs: number): RateLimitResult {
+    const now = Date.now();
+    const entry = this.entries.get(key);
+    if (entry && entry.resetAt <= now) this.entries.delete(key);
+    const current = this.entries.get(key);
 
-export function recordLoginFailure(key: string): void {
-  const now = Date.now();
-  const entry = attempts.get(key);
+    if (!current) {
+      this.makeRoom(now);
+      this.entries.set(key, { count: 1, resetAt: now + windowMs });
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
 
-  if (!entry || entry.resetAt <= now) {
-    attempts.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return;
+    if (current.count >= maxAttempts) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+      };
+    }
+
+    current.count += 1;
+    return { allowed: true, retryAfterSeconds: 0 };
   }
-  entry.count += 1;
+
+  /** Gives back a reservation (used for the process-wide window after a successful login). */
+  release(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    entry.count -= 1;
+    if (entry.count <= 0) this.entries.delete(key);
+  }
+
+  clear(key: string): void {
+    this.entries.delete(key);
+  }
+
+  clearAll(): void {
+    this.entries.clear();
+  }
+
+  size(): number {
+    return this.entries.size;
+  }
+
+  private makeRoom(now: number): void {
+    if (this.entries.size < this.maxEntries) return;
+
+    for (const [key, entry] of this.entries) {
+      if (entry.resetAt <= now) this.entries.delete(key);
+    }
+
+    // Still full of live entries: evict the oldest. A username rotated on every request must
+    // never be able to grow this map without bound.
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+  }
 }
 
-export function clearLoginFailures(key: string): void {
-  attempts.delete(key);
+const attempts = new AttemptWindow(MAX_KEYS);
+const globalAttempts = new AttemptWindow(1);
+const GLOBAL_KEY = "all";
+
+/** Atomically reserves one attempt for `email`. Call before the async password check. */
+export function reserveLoginAttempt(email: string): RateLimitResult {
+  return attempts.reserve(email, MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_MS);
+}
+
+/** Atomically reserves one slot in the process-wide failure budget. */
+export function reserveGlobalLoginAttempt(): RateLimitResult {
+  return globalAttempts.reserve(GLOBAL_KEY, MAX_GLOBAL_LOGIN_ATTEMPTS, LOGIN_WINDOW_MS);
+}
+
+/** Gives back a process-wide reservation after a successful login (success is not a failure). */
+export function releaseGlobalLoginAttempt(): void {
+  globalAttempts.release(GLOBAL_KEY);
+}
+
+/** Gives back one per-email reservation (used when the global budget refuses the attempt). */
+export function releaseLoginAttempt(email: string): void {
+  attempts.release(email);
+}
+
+export function clearLoginFailures(email: string): void {
+  attempts.clear(email);
 }
 
 /** Exposed for tests only. */
 export function resetLoginRateLimitForTests(): void {
-  attempts.clear();
+  attempts.clearAll();
+  globalAttempts.clearAll();
 }
 
-function pruneIfNeeded(): void {
-  if (attempts.size < MAX_KEYS) return;
-  const now = Date.now();
-  for (const [key, entry] of attempts) {
-    if (entry.resetAt <= now) attempts.delete(key);
-  }
+/** Exposed for tests only: proves the bounded-map guarantee. */
+export function loginRateLimitSizeForTests(): { users: number; global: number } {
+  return { users: attempts.size(), global: globalAttempts.size() };
 }

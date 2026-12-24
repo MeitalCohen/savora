@@ -41,11 +41,26 @@ export type FetchedPage = {
   redirects: number;
 };
 
+export type FetchedText = {
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  text: string;
+  bytes: number;
+  redirects: number;
+};
+
+type FetchTextOptions = {
+  fetchImpl?: FetchLike;
+  accept: string;
+  allowedContentTypes: string[];
+};
+
 const MAX_REDIRECTS = 3;
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_MAX_BYTES = 2_000_000;
+const DEFAULT_MAX_BYTES = 5_000_000;
 const DEFAULT_USER_AGENT =
-  "RecipeLibraryBot/0.1 (personal recipe archive; single user, one page per request)";
+  "SavoraBot/0.1 (personal recipe archive; single user, one page per request)";
 
 const HTML_CONTENT_TYPES = ["text/html", "application/xhtml+xml"];
 
@@ -86,6 +101,34 @@ export async function fetchHtml(
   rawUrl: string,
   options: { fetchImpl?: FetchLike } = {},
 ): Promise<FetchedPage> {
+  return fetchTextResource(rawUrl, {
+    fetchImpl: options.fetchImpl,
+    accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+    allowedContentTypes: HTML_CONTENT_TYPES,
+  });
+}
+
+/** Fetch a JSON/text resource through the same SSRF, redirect, size and timeout guards. */
+export async function fetchJson(
+  rawUrl: string,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<FetchedText> {
+  const page = await fetchTextResource(rawUrl, {
+    fetchImpl: options.fetchImpl,
+    accept: "application/json,text/plain;q=0.9,*/*;q=0.1",
+    allowedContentTypes: ["application/json", "+json", "text/plain"],
+  });
+  return {
+    finalUrl: page.finalUrl,
+    status: page.status,
+    contentType: page.contentType,
+    text: page.html,
+    bytes: page.bytes,
+    redirects: page.redirects,
+  };
+}
+
+async function fetchTextResource(rawUrl: string, options: FetchTextOptions): Promise<FetchedPage> {
   const { timeoutMs, maxBytes, userAgent } = fetchLimits();
   const fetchImpl = options.fetchImpl ?? defaultFetch;
   const deadline = Date.now() + timeoutMs;
@@ -109,7 +152,7 @@ export async function fetchHtml(
         redirect: "manual",
         headers: {
           "user-agent": userAgent,
-          accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+          accept: options.accept,
           "accept-language": "he,en;q=0.8",
         },
         signal: AbortSignal.timeout(remainingMs),
@@ -144,7 +187,10 @@ export async function fetchHtml(
     }
 
     const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    if (contentType !== "" && !HTML_CONTENT_TYPES.some((type) => contentType.includes(type))) {
+    if (
+      contentType !== "" &&
+      !options.allowedContentTypes.some((type) => contentType.includes(type))
+    ) {
       await discardBody(response);
       throw new ImportFailure("NOT_HTML", "FETCH_SOURCE");
     }

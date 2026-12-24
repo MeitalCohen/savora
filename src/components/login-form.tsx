@@ -7,20 +7,23 @@ import { loginAction, type LoginState } from "@/server/auth/actions";
 
 const initialState: LoginState = { error: null };
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [state, formAction, pending] = useActionState(loginAction, initialState);
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       <div>
-        <label className="label" htmlFor="username">
-          {he.login.username}
+        <label className="label" htmlFor="email">
+          {he.login.email}
         </label>
         <input
-          id="username"
-          name="username"
+          id="email"
+          name="email"
+          type="email"
           className="field"
-          autoComplete="username"
+          dir="ltr"
+          autoComplete="email"
           autoCapitalize="none"
           spellCheck={false}
           required

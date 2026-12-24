@@ -112,7 +112,7 @@ edited later, matching the brief's "store the raw extraction separately" rule.
   transcription (Phase 7), and any `robots.txt`/rate-limit policy beyond the pipeline's normal bounds
   (single-user, one page per request, honest user agent).
 
-### D6 — Comment recipes: paste, not scrape (verified limitation)
+### D6 — Comment recipes: paste, not scrape (verified limitation; partially superseded by the update below)
 
 A recipe frequently lives in a comment or a nested reply (usually the video author replying with the
 ingredients), not in the caption. Before building anything, the public surfaces were tested against a
@@ -125,8 +125,9 @@ real reel:
 | `plugins/comments.php?href=…` | redirects to `plugins/feedback.php`, returns a JS shell (20 KB, no text) |
 | `plugins/post.php?href=…` | JS shell, no text |
 
-Comment bodies are therefore **not readable without an authorized API**, and per D1 this project does
-not automate a logged-in session. What was built instead:
+Comment bodies are therefore **not readable in full without an authorized API**, and per D1 this
+project does not automate a logged-in session. (The update below shows that public video pages do
+embed a few top comments; the full thread is still out of reach.) What was built instead:
 
 - **Paste-from-Facebook import** on `/import`: the user copies the author's comment (nested replies
   work identically — it is just text) and pastes it. The same deterministic caption parser runs, so
@@ -142,3 +143,74 @@ If automatic comment reading is ever required, the supported route is the Graph 
 token from someone who manages the Page plus `pages_read_user_content` (per Meta's Page Feed docs),
 and then a comment source that matches `comment.authorId` to the post `owner.id`. For a personal
 profile's reel there is no API path at all, so paste remains the fallback either way.
+
+## Update (2026-12-16) — layered lookup: caption → author comment → author link → alert
+
+The owner asked for an explicit strategy: try the caption/video description; if no recipe is found,
+look for it in the comments (a specific comment or a nested reply) written by **the same account that
+published the video**; if there is a link to a recipe on another site, and that link was published by
+the same account, extract the recipe from it; otherwise alert the user that no recipe was found.
+
+### What is actually readable (verified against real public pages)
+
+- A **video page** (`/<page>/videos/…/<id>`) embeds a few **top comments** in its JSON
+  (`"__typename":"Comment"`, `author`, `preferred_body.text`, nested replies when included). The
+  total comment count can be 151 while only 2 comment bodies are server-rendered.
+- A **reel page** (`/reel/<id>`) embeds no comments, but `watch/?v=<id>` redirects to the canonical
+  video page, which does embed those top comments and the owner's name.
+- The **full thread** is still not server-rendered; loading it requires the authenticated Graph API, or
+  replaying Facebook's comments GraphQL pagination, which this project does not automate (D1).
+  Pasting a comment remains the fallback for comments outside the server-rendered set.
+
+### Decisions
+
+- **Ladder, not merge.** Caption → author comments → author links → `RECIPE_NOT_FOUND`. The first
+  structured recipe wins; sources are not blended.
+- **Author identity.** Owner names come from `"owner"` / `"owner_as_page"` / `"video_owner"` JSON, the
+  caption credit (used only when no owner name is exposed — a sponsored caption names a brand), and
+  the URL handle. Comments are matched by normalized display name or profile URL slug. Comments from
+  any other author, and links inside them, are ignored. Both top-level comments and nested replies
+  are eligible.
+- **Caption/comment separation.** Comment bodies also appear as `"text":"…"` blobs in the page JSON,
+  so they are removed from the caption candidate set before ranking; otherwise an author's recipe
+  comment could masquerade as the caption.
+- **Reels fetch once more.** Only when the caption failed and the reel page exposed no comments does
+  the pipeline fetch `watch/?v=<id>`; video/post pages already include their visible comments. The
+  second fetch reuses the same SSRF-guarded fetcher and is recorded as evidence.
+- **Links.** External links from the caption or from the author's visible comments are tried in
+  order through the existing Schema.org webpage extractor (`LINK_FROM_CAPTION` /
+  `LINK_FROM_COMMENT`). Links posted by other commenters are never followed.
+- **Failure is explicit.** No recipe in any source fails the job with the new code
+  `RECIPE_NOT_FOUND`, and the job page explains what was searched. This replaces the old
+  verbatim-caption draft fallback; the paste-comment and manual-entry paths remain.
+- **Progress.** A new `FETCH_COMMENTS` stage ("קריאת תגובות של מפרסם הסרטון") joins the progress
+  checklist, and `DISCOVER_LINKS` is now shown too. On SQLite this is an enum-only change (no SQL
+  migration).
+
+### Text posts, not just videos (same update)
+
+- **Source type is not assumed to be video.** A Facebook post with the recipe in its text uses the
+  same `CAPTION` parser; its `RecipeSource.sourceType` is `POST`. URL shapes covered: `/posts/<id>`,
+  `/posts/<slug>/<id>`, `/posts/<pfbid…>`, `/permalink/<id>`, `story.php?story_fbid=…`,
+  `photo.php?fbid=…`, `/share/p/<code>`, and group posts with or without a slug.
+- **The post caption is anchored, not guessed by length.** Public post pages can embed related
+  posts/reels whose full recipe captions are longer than the actual post (which Facebook may only
+  truncate into `og:description`). Caption candidates that start with the cleaned `og:description`
+  prefix win; otherwise the page's real Open Graph/post story caption can lose to a related recipe.
+  This was found on a real Hebrew post page where an English “Fruit Salad” related post won before
+  anchoring.
+- **Page name as the author identity for posts.** A post permalink's `<title>` is
+  “<Page name> - <post text>” while a video title starts with the caption; when the title starts
+  with `og:title` followed by a separator, that `og:title` is added as an author alias. This is what
+  recognises a Page's own recipe comment on a text post (checked against real Pages whose comments
+  were matched this way).
+- **A real Page post was verified end-to-end**: caption 724 chars → 11 ingredients, 5 steps, source
+  `POST` + post id; a second Hebrew Page's post → 17 ingredients, 11 steps. Reel post pages also
+  still parse their 15-ingredient caption.
+
+### Consequences and remaining gap
+
+When the author's recipe comment is not among the few comments Facebook server-renders, the import
+honestly reports “recipe not found” even though a logged-in browser could see it. The
+paste-comment form on `/import` completes that case today. Full automatic comment reading needs the
+authorized Graph API path described in D6.

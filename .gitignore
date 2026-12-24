@@ -15,7 +15,17 @@
 
 # next.js
 /.next/
+/.next-automation/
 /out/
+
+# UI automation artifacts
+/.automation/
+/test-results/
+/playwright-report/
+/blob-report/
+
+# generated deployment bundle
+/deploy/
 
 # production
 /build
@@ -24,7 +34,8 @@
 .DS_Store
 *.pem
 
-# debug
+# debug / logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -47,6 +58,9 @@ next-env.d.ts
 /prisma/*.db-journal
 /prisma/*.db-wal
 /prisma/*.db-shm
+
+# PIDs of the processes started by `npm run local`
+/.local-dev.pids
 
 # keep the committed template even though env files are ignored
 !.env.example

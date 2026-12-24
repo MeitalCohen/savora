@@ -77,10 +77,19 @@ function createBlockList(): BlockList {
     list.addSubnet(network, prefix, "ipv4");
   }
 
-  // IPv6: unspecified, loopback, unique-local, link-local, multicast, documentation.
+  // IPv6: unspecified, loopback, unique-local, link-local, multicast, documentation, plus the
+  // legacy/tunnelling forms that can embed or translate to an internal IPv4 address:
+  // IPv4-compatible `::a.b.c.d`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`,
+  // Teredo `2001::/32`, and deprecated site-local `fec0::/10`.
   list.addAddress("::", "ipv6");
   list.addAddress("::1", "ipv6");
   for (const [network, prefix] of [
+    ["::", 96],
+    ["64:ff9b::", 96],
+    ["64:ff9b:1::", 48],
+    ["2001::", 32],
+    ["2002::", 16],
+    ["fec0::", 10],
     ["fc00::", 7],
     ["fe80::", 10],
     ["ff00::", 8],

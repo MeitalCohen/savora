@@ -15,6 +15,10 @@ RUN npm ci
 FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+# Prisma detects the OpenSSL version during `prisma generate`; install it in the builder too.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 # Every route is dynamic, so the build never queries the database — but Next still loads the
 # route modules, and `src/server/db.ts` deliberately fails fast when DATABASE_URL is missing.
 # A throwaway build-time value keeps that guard intact for the runtime container.
@@ -38,11 +42,15 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
-# `prisma db seed` and the import worker import from src/**, so keep the sources at runtime.
+# `prisma db seed`, the import worker, and the bot process import from src/**, so keep the
+# sources at runtime.
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/bot ./bot
 COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/prisma7.config.ts ./prisma7.config.ts
+# tsx resolves the `@/` path alias from tsconfig.json for the worker and bot processes.
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/package.json ./package.json
 
 EXPOSE 3000
@@ -50,4 +58,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
-CMD ["sh", "-c", "npx prisma migrate deploy && npx next start -p 3000 -H 0.0.0.0"]
+# Applies pending migrations, seeds the first admin only when the database is empty, then serves.
+CMD ["sh", "scripts/start-app.sh"]

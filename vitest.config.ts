@@ -13,7 +13,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
  * fresh per run and migrated with the same migrations the app uses. This keeps tests
  * honest (real Prisma + real SQL) without touching the development database.
  */
-const testDbDir = mkdtempSync(path.join(tmpdir(), "recipe-library-test-"));
+const testDbDir = mkdtempSync(path.join(tmpdir(), "savora-test-"));
 const testDatabaseUrl = `file:${path.join(testDbDir, "test.db")}`;
 
 process.env.DATABASE_URL = testDatabaseUrl;
@@ -28,7 +28,7 @@ execFileSync(
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "bot/**/*.test.ts"],
     // A single SQLite file means one writer at a time.
     fileParallelism: false,
     testTimeout: 20_000,

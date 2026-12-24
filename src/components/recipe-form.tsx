@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 
+import { NEW_CATEGORY_VALUE } from "@/lib/categories";
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
 import {
@@ -33,6 +34,16 @@ type StepRow = {
   temperatureValue: string;
   temperatureUnit: string;
   notes: string;
+};
+
+export type CategoryOption = {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  /** Pre-indented option label (own + shared hierarchy). */
+  label?: string;
+  isShared?: boolean;
+  sharedBy?: string | null;
 };
 
 const STATUS_OPTIONS: StatusValue[] = ["DRAFT", "NEEDS_REVIEW", "READY", "ARCHIVED"];
@@ -124,21 +135,42 @@ function toStepRows(recipe?: RecipeDetailDto): StepRow[] {
 
 /** Which wizard step a validation path belongs to ("ingredients.0.name" -> step 0). */
 function stepForPath(path: string): number {
-  if (path.startsWith("ingredients") || path === "title") return 0;
+  if (
+    path.startsWith("ingredients") ||
+    path === "title" ||
+    path === "categoryId" ||
+    path === "newCategoryName"
+  ) {
+    return 0;
+  }
   if (path.startsWith("steps")) return 1;
   return LAST_STEP;
 }
 
 type ClientIssue = { step: number; message: string; focusId?: string };
 
-export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
+export function RecipeForm({
+  recipe,
+  categories,
+  initialCategoryId,
+}: {
+  recipe?: RecipeDetailDto;
+  /** The owner's folders, for the "put in an existing folder" select. */
+  categories: CategoryOption[];
+  /** Preselected folder for a new recipe opened from a folder view (`/recipes/new?category=…`). */
+  initialCategoryId?: string;
+}) {
   const isEdit = Boolean(recipe);
   const [ingredients, setIngredients] = useState<IngredientRow[]>(() => toIngredientRows(recipe));
   const [steps, setSteps] = useState<StepRow[]>(() => toStepRows(recipe));
+  const [categoryChoice, setCategoryChoice] = useState(
+    recipe?.category?.id ?? initialCategoryId ?? "",
+  );
   const [step, setStep] = useState(0);
   const [clientError, setClientError] = useState<string | null>(null);
 
   const titleRef = useRef<HTMLInputElement>(null);
+  const newCategoryRef = useRef<HTMLInputElement>(null);
 
   const [state, formAction, pending] = useActionState<RecipeFormState, FormData>(
     isEdit ? updateRecipeAction : createRecipeAction,
@@ -206,6 +238,17 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
       };
     }
 
+    if (
+      categoryChoice === NEW_CATEGORY_VALUE &&
+      (newCategoryRef.current?.value.trim() ?? "") === ""
+    ) {
+      return {
+        step: 0,
+        message: he.categories.nameRequired,
+        focusId: "newCategoryName",
+      };
+    }
+
     return null;
   };
 
@@ -267,7 +310,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                   aria-hidden="true"
                   className={cn(
                     "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-                    active ? "bg-accent text-white" : done ? "bg-success-soft text-success" : "bg-paper text-muted",
+                    active ? "bg-accent text-on-accent" : done ? "bg-success-soft text-success" : "bg-paper text-muted",
                   )}
                 >
                   {done ? "✓" : index + 1}
@@ -326,6 +369,52 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
             required
             maxLength={200}
           />
+        </div>
+
+        <div>
+          <label className="label" htmlFor="categoryId">
+            {he.fields.category}
+          </label>
+          <select
+            id="categoryId"
+            name="categoryId"
+            className="field"
+            value={categoryChoice}
+            onChange={(event) => setCategoryChoice(event.target.value)}
+          >
+            <option value="">{he.fields.noCategory}</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.label ?? category.name}
+                {category.isShared
+                  ? ` — ${
+                      category.sharedBy
+                        ? he.categories.sharedBy(category.sharedBy)
+                        : he.categories.sharedBadge
+                    }`
+                  : ""}
+              </option>
+            ))}
+            <option value={NEW_CATEGORY_VALUE}>{he.form.newCategoryOption}</option>
+          </select>
+
+          {categoryChoice === NEW_CATEGORY_VALUE ? (
+            <div className="mt-2">
+              <label className="label text-xs" htmlFor="newCategoryName">
+                {he.form.newCategoryNameLabel}
+              </label>
+              <input
+                ref={newCategoryRef}
+                id="newCategoryName"
+                name="newCategoryName"
+                className="field"
+                placeholder={he.form.newCategoryNamePlaceholder}
+                maxLength={60}
+              />
+            </div>
+          ) : null}
+
+          <p className="hint">{he.form.categoryHint}</p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
@@ -451,7 +540,7 @@ export function RecipeForm({ recipe }: { recipe?: RecipeDetailDto }) {
                 <label className="flex items-end gap-2 pb-2 text-sm text-ink">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[--color-accent]"
+                    className="size-4 accent-accent"
                     checked={ingredient.isOptional}
                     onChange={(event) => updateIngredient(index, { isOptional: event.target.checked })}
                   />

@@ -9,7 +9,7 @@ import { PrismaClient } from "@/generated/prisma/client";
  * personal SQLite deployment. The cache on `globalThis` keeps `next dev` hot reloads
  * from opening a new connection on every edit.
  */
-const globalForPrisma = globalThis as unknown as { recipeLibraryPrisma?: PrismaClient };
+const globalForPrisma = globalThis as unknown as { savoraPrisma?: PrismaClient };
 
 function createPrismaClient(): PrismaClient {
   const url = process.env.DATABASE_URL;
@@ -23,8 +23,8 @@ function createPrismaClient(): PrismaClient {
   return new PrismaClient({ adapter });
 }
 
-export const prisma: PrismaClient = globalForPrisma.recipeLibraryPrisma ?? createPrismaClient();
+export const prisma: PrismaClient = globalForPrisma.savoraPrisma ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.recipeLibraryPrisma = prisma;
+  globalForPrisma.savoraPrisma = prisma;
 }

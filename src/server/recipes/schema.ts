@@ -1,6 +1,8 @@
 import { z } from "zod";
 
+import { ALL_CATEGORIES_FILTER, NEW_CATEGORY_VALUE } from "@/lib/categories";
 import { he } from "@/lib/i18n/he";
+import { LIBRARY_DEFAULT_PAGE_SIZE, isLibraryPageSize } from "@/lib/library-pagination";
 
 /**
  * Boundary validation for recipes and cooking attempts.
@@ -87,6 +89,10 @@ export const recipeFormSchema = z.object({
   difficulty: z.union([z.literal(""), z.enum(DIFFICULTIES)]).default(""),
   notes: z.string().trim().max(4000).default(""),
   sourceUrl: sourceUrlField,
+  /** Existing folder id, or empty for uncategorized. A chosen id is verified against the owner. */
+  categoryId: z.string().trim().max(100).default(""),
+  /** Free-text new folder name; when present it wins over `categoryId`. */
+  newCategoryName: z.string().trim().max(60, he.categories.nameTooLong).default(""),
   ingredients: z.array(ingredientFormSchema).max(100, he.validation.ingredientTooMany).default([]),
   steps: z.array(stepFormSchema).max(100, he.validation.stepTooMany).default([]),
 });
@@ -115,6 +121,12 @@ export const libraryQuerySchema = z.object({
     .trim()
     .default("")
     .transform((value) => value === "1" || value.toLowerCase() === "true"),
+  /** "all", "none" (uncategorized), or a folder id. Ownership is checked by the service query. */
+  category: z.string().trim().max(100).default(ALL_CATEGORIES_FILTER),
+  /** 1-based page number; the service clamps out-of-range pages. */
+  page: z.number().int().min(1).default(1),
+  /** How many recipes to show on one page (see LIBRARY_PAGE_SIZES). */
+  pageSize: z.number().int().min(1).default(LIBRARY_DEFAULT_PAGE_SIZE),
 });
 
 export type LibraryQuery = z.infer<typeof libraryQuerySchema>;
@@ -161,6 +173,23 @@ export function parseRecipeFormData(formData: FormData): ParseResult<RecipeFormV
     return { ok: false, message: he.validation.genericError, issues: [] };
   }
 
+  const rawCategoryChoice = formData.get("categoryId");
+  const categoryChoice =
+    typeof rawCategoryChoice === "string" ? rawCategoryChoice.trim() : "";
+  const rawNewCategoryName = formData.get("newCategoryName");
+  const newCategoryName =
+    typeof rawNewCategoryName === "string" ? rawNewCategoryName.trim() : "";
+
+  // "New folder" selected in the form but left nameless: refuse instead of silently dropping
+  // the recipe into "uncategorized". The client wizard shows the same message before submitting.
+  if (categoryChoice === NEW_CATEGORY_VALUE && newCategoryName === "") {
+    return {
+      ok: false,
+      message: he.categories.nameRequired,
+      issues: [{ path: "newCategoryName", message: he.categories.nameRequired }],
+    };
+  }
+
   const raw = {
     title: formData.get("title") ?? "",
     description: formData.get("description") ?? "",
@@ -173,6 +202,8 @@ export function parseRecipeFormData(formData: FormData): ParseResult<RecipeFormV
     difficulty: formData.get("difficulty") ?? "",
     notes: formData.get("notes") ?? "",
     sourceUrl: formData.get("sourceUrl") ?? "",
+    categoryId: categoryChoice === NEW_CATEGORY_VALUE ? "" : categoryChoice,
+    newCategoryName,
     ingredients: asRows(ingredients).filter((row) => !isEmptyIngredientRow(row)),
     steps: asRows(steps).filter((row) => !isEmptyStepRow(row)),
   };
@@ -208,6 +239,9 @@ export function parseLibraryQuery(params: {
   outcome?: string | string[];
   sort?: string | string[];
   favorites?: string | string[];
+  category?: string | string[];
+  page?: string | string[];
+  pageSize?: string | string[];
 }): LibraryQuery {
   const first = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
@@ -217,6 +251,9 @@ export function parseLibraryQuery(params: {
   const rawSort = first(params.sort);
 
   const rawFavorites = (first(params.favorites) ?? "").trim().toLowerCase();
+  const rawCategory = (first(params.category) ?? "").trim().slice(0, 100);
+  const rawPage = Number.parseInt(first(params.page) ?? "", 10);
+  const rawPageSize = Number.parseInt(first(params.pageSize) ?? "", 10);
 
   return {
     q: (first(params.q) ?? "").trim().slice(0, 200),
@@ -227,6 +264,9 @@ export function parseLibraryQuery(params: {
       ? (rawSort as SortOptionValue)
       : "newest",
     favorites: rawFavorites === "1" || rawFavorites === "true",
+    category: rawCategory === "" ? ALL_CATEGORIES_FILTER : rawCategory,
+    page: Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1,
+    pageSize: isLibraryPageSize(rawPageSize) ? rawPageSize : LIBRARY_DEFAULT_PAGE_SIZE,
   };
 }
 

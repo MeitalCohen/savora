@@ -27,9 +27,19 @@ const NOISE_SELECTORS = [
   "footer",
   "aside",
   "[aria-hidden='true']",
+  "#comments",
+  "#respond",
+  ".comments-area",
+  ".comment-list",
+  ".comment-form",
+  "[id^='comment-']",
 ];
 
-export function extractReadableText(html: string, limit = DEFAULT_LIMIT): ReadableText {
+export function extractReadableText(
+  html: string,
+  limit = DEFAULT_LIMIT,
+  scope: "auto" | "body" = "auto",
+): ReadableText {
   if (html.trim() === "") return { title: null, text: "", truncated: false };
 
   const $ = cheerio.load(html);
@@ -41,14 +51,17 @@ export function extractReadableText(html: string, limit = DEFAULT_LIMIT): Readab
 
   $(NOISE_SELECTORS.join(",")).remove();
 
+  const body = $("body").first();
   const candidate =
-    $("article").first().length > 0
-      ? $("article").first()
-      : $("main").first().length > 0
-        ? $("main").first()
-        : $("[role='main']").first().length > 0
-          ? $("[role='main']").first()
-          : $("body");
+    scope === "body"
+      ? body
+      : $("article").first().length > 0
+        ? $("article").first()
+        : $("main").first().length > 0
+          ? $("main").first()
+          : $("[role='main']").first().length > 0
+            ? $("[role='main']").first()
+            : body;
 
   const blocks = candidate
     .find("h1, h2, h3, h4, p, li, blockquote, td")

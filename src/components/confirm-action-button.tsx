@@ -14,6 +14,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 export function ConfirmActionButton({
   action,
   id,
+  extraFields,
   trigger,
   ariaLabel,
   triggerClassName,
@@ -24,6 +25,8 @@ export function ConfirmActionButton({
 }: {
   action: (formData: FormData) => void | Promise<void>;
   id: string;
+  /** Additional hidden fields the action needs (e.g. which shopping list to clear). */
+  extraFields?: Record<string, string>;
   trigger: ReactNode;
   ariaLabel: string;
   triggerClassName?: string;
@@ -39,6 +42,11 @@ export function ConfirmActionButton({
     <>
       <form ref={formRef} action={action} className="inline-flex">
         <input type="hidden" name="id" value={id} />
+        {extraFields
+          ? Object.entries(extraFields).map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))
+          : null}
         <button
           type="button"
           onClick={() => setOpen(true)}

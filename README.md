@@ -1,23 +1,64 @@
-# Recipe Library · ספר המתכונים
+# Savora · ספר המתכונים
 
-A Hebrew-first personal recipe library. Save a recipe, edit it, and record **every cooking
+Savora is a Hebrew-first personal recipe library. Save a recipe, edit it, and record **every cooking
 attempt** with the outcome, rating, notes, and what you changed — so "did this work?" is a
 history, not a single forgotten checkbox.
 
 Built as a **modular monolith**: the recipe domain knows nothing about websites, Telegram, or
 Facebook, so import channels and source adapters can be layered on without rewrites.
 
-> **Status: Phases 0–3 + Facebook caption import.** The website MVP works end to end (manual
-> entry, editing, library search/filters, cooking outcomes). Recipes import from any URL that
-> publishes Schema.org data, and from the **caption of a public Facebook post/reel/video**. AI
-> extraction, Telegram, comments, and video transcription are intentionally **not** built yet —
-> see [Roadmap](#roadmap).
+> **Status: feature-complete personal recipe library.** The website works end to end: manual entry,
+> editing, library search/filters, cooking outcomes, favorite/trash lifecycle, folders with
+> subfolders and sharing, named shopping lists, admin, and issue reports. Recipes import from any
+> URL (Schema.org JSON-LD, microdata, or visible page text), from the **caption or author comment of
+> a public Facebook post/reel/video**, from a pasted comment, and from an **AI conversation**
+> (pasted text or a ChatGPT share link — deterministic first, with an optional DeepSeek fallback).
+> The **Telegram bot (Savi)** is live: it long-polls Telegram by default (no public URL needed;
+> webhook mode optional), accepts recipe URLs in private or group chats, imports them through the
+> same service, and replies with the full recipe and links
+> ([bot docs](docs/bot/README.md)). There is no native WhatsApp adapter; Meta Muse reaches the
+> library through the recipes-only MCP server (`/api/mcp`). Video transcription is intentionally
+> **not** built yet — see [Roadmap](#roadmap).
 
 ---
 
 ## What works today
 
-- Single-user login (scrypt password hash + signed, httpOnly session cookie).
+- Per-user login (scrypt password hash + signed, httpOnly session cookie); the seeded account is
+  the first site admin.
+- **Admin area (`/admin`)**: site admins can see every account with recipe/import/list/bot counts
+  and last activity, open a per-user page, **disable/re-enable** accounts, **reset passwords**, and
+  **delete** accounts (cascading their data). Disabled accounts cannot sign in, submit imports, use
+  the Telegram bot, or be read through the bot API; open website sessions stop working on the next
+  request, and the disable bumps the session version so they never come back on re-enable. The
+  **recent-activity feed** logs key
+  actions across the website, Telegram, and bot API — logins, recipe lifecycle, imports, shopping
+  lists, Telegram links, and admin actions — with filters by user, action, and date range plus
+  pagination; rows are swept after `ACTIVITY_RETENTION_DAYS` (default 90). The **AI usage**
+  dashboard (`/admin/ai-usage`) shows DeepSeek call counts, input/output/cache-hit tokens,
+  estimated cost, a 30-day daily breakdown, and recent calls; rates live in `.env` and are
+  estimates, not an official invoice. The **Request Center** (`/admin/requests`) lists every
+  "report an issue / contact us" submission from users, including the error code, error message,
+  page URL, and user agent captured automatically; admins can filter by status, category, user,
+  and date, move requests between open / in progress / resolved, keep an internal note, and
+  reply to the reporter in a shared conversation thread (an admin reply moves an open request
+  into handling).
+- **Contact / report an issue (`/contact`)**: a signed-in user can report a bug, wrong content, or
+  a suggestion. The global error page and failed import pages link straight here with the error
+  context pre-filled, so the admin sees exactly what went wrong. Reports survive account deletion
+  and appear in the request center with an unread count badge in the admin nav. "My requests"
+  lists the user's own reports with their status; opening one shows the three-step progress rail
+  and the full admin conversation, and the user can reply (a reply reopens a resolved request).
+- **Folders & subfolders (`/folders`)**: recipes can be filed into named folders, and folders
+  can be nested inside folders. The folder tree shows direct and subtree recipe counts, and
+  selecting a parent folder in the library includes its subfolders. Deleting a folder warns how
+  many recipes (in the folder and its subfolders) are affected and asks whether to move them to
+  another folder or keep them without a folder; recipes are never deleted with the folder.
+  Folders can be **shared by email** with other existing users — either the folder alone or the
+  folder with all its subfolders. Shared users see those folders under "תיקיות ששותפו איתי", can
+  view their recipes, and can add new or existing recipes to them; the owner sees those recipes
+  too. Sharing is managed from the folder's "שיתוף" dialog (add recipients, choose whether
+  subfolders are included, or remove a share). Shared-folder recipes are read-only for non-owners.
 - **Library cards** show the star and trash on the top edge, the status under the title, and a
   footer with when the recipe was saved plus the import link it came from.
 - **Library**: search by recipe title *and* ingredient, filter by cooking outcome
@@ -25,6 +66,12 @@ Facebook, so import channels and source adapters can be layered on without rewri
   cooked, title, or favorites-first.
 - **Favorites**: a ★ on every recipe card and on the recipe page stars a recipe instantly
   (optimistic, no reload); `★ מועדפים` in the nav is a one-click shortcut to just those.
+- **Shopping lists**: tick several recipe cards and save their ingredients to a **new named list** or
+  **merge them into an existing one** in one click. Merging is double-safe: rows already on the
+  target list (same recipe, ingredient, unit, and amount) are reported as skipped, not duplicated.
+  Every line names (and links back to) the recipe it came from; lists can be created, renamed, and
+  deleted, and items checked off while shopping, added manually (optionally attributed to a
+  recipe), removed one by one, with a "remove bought" shortcut and a confirmed "empty the list".
 - **Draft approval**: imports land as `ממתין לבדיקה`; **saving an edit approves the recipe**
   (the editor defaults the status to ready), and there is a one-click **אישור המתכון** on the
   recipe page. Once you have cooked it, the same banner says so and offers the button.
@@ -39,13 +86,52 @@ Facebook, so import channels and source adapters can be layered on without rewri
   page — saving works from any step, and an invalid hidden field jumps you back to its step.
 - **"I cooked this"**: outcome (successful / unsuccessful / mixed / not rated), 1–5 rating,
   date, notes, changes made. Full attempt history; the latest attempt drives the badge and filters.
-- **Import from a URL**: paste a recipe link, watch the pipeline stages, and get a `NEEDS_REVIEW`
-  draft with title, description, servings, times, ingredients, and steps extracted from
-  Schema.org data — plus provenance (source URL, page title, author).
-- **Import from Facebook**: paste a public post/reel/video link and get a draft from its caption —
-  no login involved, with the post/reel id and author (read from the page JSON) kept for provenance.
+- **Import from a URL (any site)**: paste a recipe link, watch the pipeline stages, and get a
+  `NEEDS_REVIEW` draft with title, description, servings, times, ingredients, and steps extracted
+  from Schema.org JSON-LD or microdata — and, when a site has neither, from the visible recipe text
+  of the page — plus provenance (source URL, page title, author).
+- **Import from Facebook**: paste a public post/reel/video link. Resolution is layered: the caption
+  or post text first, then comments written by the post's own author (top-level or nested replies),
+  then a recipe link the author published (in the caption/post or their comment). If all three come
+  up empty the job fails with a clear "recipe not found" alert. No login involved; post/reel id and
+  author (read from the page JSON) are kept for provenance.
 - **Import from a comment**: when the recipe is in a comment or nested reply, paste the text — same
   parser, and the post URL is stored as a `COMMENT` source.
+- **Import from an AI conversation**: paste a ChatGPT conversation (or a public `chatgpt.com/share`
+  link) and Savora lists the distinct recipes it finds. Each recipe can be read, saved as a
+  `NEEDS_REVIEW` draft or discarded; explicit alternatives become versions/variants, and partial
+  follow-up changes become per-change proposals (the optional DeepSeek fallback turns them into
+  structured patches). The AI-suggested recipe name is used as the title. To keep tokens low, the
+  fallback sends only focused recipe + change excerpts (or a compacted transcript when it must find
+  recipes itself), with configurable input/output caps. AI use is **opt-in per import**: the
+  checkbox is unchecked by default, and an unchecked import makes no AI request at all (also
+  recorded per import in the database). The raw conversation is cleared as soon as the user saves
+  or discards a candidate. See [the design doc](docs/design/ai-conversation-import.md).
+- **Telegram bot (Savi)**: open `/settings/telegram`, connect with a one-time code (deep link or
+  `/link <code>`), then send the bot a recipe URL. It imports using the same `ImportJob` pipeline and
+  sends back the whole recipe with the original source URL and a link to the recipe page on the site.
+  Long recipes keep all ingredients and both links; only the cooking steps are shortened. The bot
+  long-polls Telegram by default (no public URL); webhook mode is available for deployments that
+  can expose a public HTTPS URL. A private
+  chat or a group/supergroup is linked to one account; a group of several people can therefore share
+  one Savora account, while another chat can link to a different account. Details:
+  [docs/bot/README.md](docs/bot/README.md).
+- **Bot HTTP API + RabbitMQ events**: bots can import a URL (`POST /api/bots/import` → pre-allocated
+  recipe id immediately), search/list the library, fetch the full recipe with origin + site links,
+  edit/trash/restore/approve/cook, list/create **folders**, and manage **named shopping lists**
+  (items, check-off, clear). Every bot action requires an explicit `userId` scope. Bots subscribe to
+  `import.completed` / `import.failed` events published to RabbitMQ; the site publishes only for
+  **bot API** imports and retries through a durable outbox. Auth is a shared `BOT_API_TOKEN` bearer
+  secret. Full endpoint inventory: [docs/API.md](docs/API.md); detailed reference:
+  [docs/bot/api.md](docs/bot/api.md).
+- **MCP server for Meta Muse**: a remote Streamable HTTP MCP endpoint at `/api/mcp` lets Meta Muse
+  (including Muse inside WhatsApp) import from a link, search and read recipes, edit or approve
+  them, record cooking, and trash/restore recipes. Users sign in through **OAuth 2.1** with their
+  existing Savora account (Dynamic Client Registration / Client ID Metadata Documents, PKCE) and
+  approve a consent page; connected apps are listed and revocable in **Settings → Muse (MCP)**.
+  Per-user personal tokens remain for clients that only support bearer tokens, and an optional
+  `MCP_TOKEN` + `MCP_USER_ID` env pair remains a single-user fallback. No native WhatsApp adapter or
+  new container is required. Setup and the copy-paste Muse prompt: [docs/mcp.md](docs/mcp.md).
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
   "missing information" banner instead of being guessed. That applies equally to imports.
 
@@ -55,15 +141,49 @@ Facebook, so import channels and source adapters can be layered on without rewri
 
 | Route | Purpose |
 | --- | --- |
-| `/login` | Single-user sign-in |
+| `/login` | Sign-in (disabled accounts are refused) |
+| `/signup` | Registration (open by default — restrict at the proxy/LAN for a private site) |
 | `/` | Library: list, search, outcome filter, sort |
-| `/recipes/new` | Manual recipe entry |
+| `/recipes/new` | Create a recipe manually, import from a link, or import from an AI conversation |
 | `/recipes/[id]` | Recipe detail, cooking summary, "I cooked this", history |
 | `/recipes/[id]/edit` | Editor |
-| `/import` | URL import form + recent imports |
-| `/import/[id]` | Live job progress, result, and retry |
+| `/shopping-list` | Shopping lists index: create, open, delete |
+| `/shopping-list/[id]` | One list grouped by recipe: check off, add, rename, remove, clear |
+| `/shopping-list/add` | Add selected library recipes to a list |
+| `/import` | Legacy route; redirects to `/recipes/new` |
+| `/import/[id]` | Read-only import job status for bot/admin links |
+| `/import/conversation/[id]` | Review an AI conversation import: candidates, versions, and proposals |
+| `/settings/telegram` | Connect/disconnect the Telegram bot; generate a one-time link code |
+| `/settings/mcp` | Connect Muse through OAuth 2.1 (connected apps) and create/revoke personal MCP tokens |
+| `/settings/profile` | Change avatar, username/display name, email, and password |
 | `/trash` | Removed recipes, restore, or delete forever (auto-purged after the retention window) |
+| `/folders` | Folder tree: create/rename/delete folders and subfolders, file recipes |
+| `/contact` | Contact / report an issue and the user's own request history |
+| `/contact/[id]` | One request: progress, conversation with the admin, reply box |
+| `/admin` | Admin overview: totals and the latest activity |
+| `/admin/users` | All accounts with stats and last activity |
+| `/admin/users/[id]` | Per-user stats and activity; disable/enable, reset password, delete |
+| `/admin/activity` | Paginated activity feed with user, action, and date-range filters |
+| `/admin/requests` | Request Center: all user issue reports with filters, statuses, and notes |
+| `/admin/ai-usage` | DeepSeek token usage and estimated cost dashboard |
 | `/api/health` | Health probe for the container |
+| `/api/mcp` | MCP server (Streamable HTTP) for Meta Muse / AI clients; recipes only; OAuth 2.1 or personal tokens |
+| `/api/mcp-auth/*` | OAuth 2.1 authorization server for Muse: discovery, DCR/CIMD, consent, token, revoke |
+| `/api/bots/import` | Bot API: start an import, return the pre-allocated recipe id (202) |
+| `/api/bots/recipes` | Bot API: search/list the owner's recipes (title, ingredient, folder) |
+| `/api/bots/recipes/[id]` | Bot API: view / edit (PATCH) / trash (DELETE) a recipe |
+| `/api/bots/recipes/[id]/approve` | Bot API: confirm a draft as ready |
+| `/api/bots/recipes/[id]/restore` | Bot API: restore a recipe from the trash |
+| `/api/bots/recipes/[id]/cook` | Bot API: record a cooking attempt |
+| `/api/bots/folders` | Bot API: list/search or create folders |
+| `/api/bots/chats` | Bot API: resolve, link, or unlink a channel chat |
+| `/api/bots/shopping-lists` | Bot API: list/create named shopping lists |
+| `/api/bots/shopping-lists/[id]` | Bot API: view, rename, or delete one list |
+| `/api/bots/shopping-lists/[id]/recipes` | Bot API: merge a recipe into a specific list |
+| `/api/bots/shopping-lists/[id]/items` | Bot API: add a manual item |
+| `/api/bots/shopping-lists/[id]/items/[itemId]` | Bot API: check/uncheck or remove an item |
+| `/api/bots/shopping-lists/[id]/clear` | Bot API: clear a list (or its checked items) |
+| `/api/bots/shopping-list` | Bot API: merge a recipe into the current list (legacy) |
 
 All UI is Hebrew with RTL layout; every user-facing string lives in
 [`src/lib/i18n/he.ts`](src/lib/i18n/he.ts).
@@ -84,7 +204,8 @@ All UI is Hebrew with RTL layout; every user-facing string lives in
 | Sessions | `jose` HS256 JWT in an httpOnly cookie | 6.3 |
 | HTML parsing | cheerio (JSON-LD + readable text) | 1.2 |
 | HTTP client | undici (SSRF-pinned DNS lookup) | 8.14 |
-| Tests | Vitest (real SQLite temp DB) | 5.1 |
+| Telegram bot | standalone process: long polling (`getUpdates`) by default, optional webhook; Bot API over built-in `fetch` | — |
+| Tests | Vitest (unit/integration, real SQLite temp DB) + Playwright (UI automation) | Vitest 5.1 / Playwright 1.66 |
 
 Deliberate version notes:
 
@@ -92,9 +213,9 @@ Deliberate version notes:
   stable 7.x is the safe choice. Prisma 7 is Rust-free and therefore needs a driver adapter —
   `better-sqlite3` was chosen because it has prebuilt binaries for macOS arm64 and Linux arm64
   (the Orange Pi), so no compiler is needed in the image.
-- **Cache Components is disabled** (`next.config.ts`). Every page is a single-user,
-  always-fresh view; classic dynamic rendering is simpler than wrapping every auth/DB read in
-  Suspense. Rationale in [ADR 0001](docs/adr/0001-initial-architecture.md).
+- **Cache Components is disabled** (`next.config.ts`). Every page is an always-fresh, per-user
+  view; classic dynamic rendering is simpler than wrapping every auth/DB read in Suspense.
+  Rationale in [ADR 0001](docs/adr/0001-initial-architecture.md).
 - **System fonts, no Google Fonts**: Hebrew renders correctly offline, and the build needs no
   network access.
 
@@ -102,12 +223,12 @@ Deliberate version notes:
 
 ## Quick start
 
-Prerequisites: Node.js ≥ 20.19 (developed on 24.16) and npm.
+Prerequisites: Node.js ≥ 24.12 (developed on 24.16) and npm.
 
 ```bash
 cp .env.example .env
 # 1. set AUTH_SECRET    -> openssl rand -base64 32
-# 2. set SEED_USERNAME / SEED_PASSWORD / SEED_DISPLAY_NAME
+# 2. set SEED_USERNAME / SEED_EMAIL / SEED_PASSWORD / SEED_DISPLAY_NAME
 
 npm install          # also runs `prisma generate`
 npm run db:migrate   # creates prisma/dev.db and applies the migration
@@ -117,21 +238,78 @@ npm run dev          # http://localhost:3000
 
 Sign in with the seeded username/password.
 
+### Two commands for local testing
+
+```bash
+npm run local        # 1) run in testing mode (Cloudflare tunnel + phone-ready URL)
+npm run local:stop   # 2) stop everything (stack + tunnel, data volume preserved)
+```
+
+Builds and starts the full **Docker Compose** stack (app, import worker, Savi Telegram bot, and
+RabbitMQ) using the persistent `savora-data` volume, then starts the **Cloudflare Quick Tunnel**
+(`cloudflared` Compose profile), reads the temporary `https://<random>.trycloudflare.com` URL from
+its logs, and points `APP_BASE_URL` for app/worker/bot at that URL. This is the default **testing
+mode**: it works from a phone on any network, and bot links use the public URL. The stack then
+waits for the website and bot to become healthy and prints every URL. Quick Tunnel URLs are random
+and temporary per `cloudflared` container — testing only, never production. Because the data lives
+in the `savora-data` volume, Telegram chat links, recipes, and imports survive restarts. The
+website is published on `APP_PORT` from `.env` (3010 in this project; otherwise 3000). Running the
+command twice is safe: it detects the running stack and reuses the tunnel URL.
+
+```bash
+npm run local -- --no-tunnel          # compose only, no Cloudflare (localhost / .env URL)
+npm run local -- --lan                # bind 0.0.0.0 for same-Wi-Fi phone access (tunnel still on)
+npm run local -- --lan --no-tunnel    # LAN only: APP_BASE_URL becomes http://<LAN-IP>:APP_PORT
+npm run local -- --native             # native Node processes (next dev + worker + bot), no tunnel
+npm run local -- --testing            # explicit testing mode (the default)
+npm run local -- --no-bot             # compose: skip the Telegram bot
+npm run local -- --no-worker          # compose: skip the import worker
+npm run local -- --no-build           # compose: use the existing image (faster)
+npm run local -- --seed               # also re-seed (updates the seeded account password)
+npm run local -- --port 3005          # another website port (also updates APP_BASE_URL for the run)
+npm run local:stop                    # same as `npm run local -- --stop`
+npm run local -- --stop               # stop the stack/processes (volume preserved; tunnel off)
+npm run local -- --restart            # stop, then start again
+```
+
+`--lan` publishes the app port on `0.0.0.0` so a phone on the same Wi-Fi can reach
+`http://<this machine's LAN IP>:APP_PORT` directly. With testing mode on, `APP_BASE_URL` (and bot
+links) stay on the public tunnel URL; add `--no-tunnel` to make the LAN URL the base URL instead.
+
+Native mode uses `prisma/dev.db`, applies pending migrations there, and is the hot-reload option
+for day-to-day code changes. It stops the Compose stack first so only one bot polls Telegram. It
+does not manage `cloudflared`; use Compose testing mode for tunnel access.
+
+In the DSH web chat there are two matching commands:
+
+- `/run-local` ([skill](.dsh/skills/run-local/SKILL.md)) — runs testing mode and reports the phone
+  tunnel URL plus health results
+- `/stop-local` ([skill](.dsh/skills/stop-local/SKILL.md)) — stops the stack and tunnel, preserving
+  the data volume
+
 ### Scripts
 
 | Script | What it does |
 | --- | --- |
+| `npm run local` | Run in testing mode: Docker Compose stack (app + worker + bot + RabbitMQ) + Cloudflare Quick Tunnel, health-checked (see above) |
+| `npm run local:stop` | Stop the stack and tunnel (data volume preserved) |
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` / `npm start` | Production build / serve |
 | `npm run typecheck` | `next typegen` (route types) then `tsc --noEmit` |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript rules) |
 | `npm test` | Vitest: unit + integration against a throwaway SQLite DB |
+| `npm run test:automation` | Playwright UI automation against an isolated disposable DB (Chrome; see `tests/automation/README.md`) |
+| `npm run test:automation:headed` | Same UI automation with a visible browser |
+| `npm run deploy:prepare` | Build the self-contained `deploy/` folder (app + bot + worker + Docker files + deployment docs, no tests) |
+| `npm run deploy:check` | Preflight-check the production `.env` before deploying (placeholders, secrets, bot/RabbitMQ config) |
 | `npm run db:migrate` | Create/apply a dev migration |
 | `npm run db:deploy` | Apply committed migrations (used in Docker) |
 | `npm run db:seed` | Create/update the personal account |
 | `npm run db:reset` | Drop and rebuild the dev database |
 | `npm run db:studio` | Prisma Studio |
 | `npm run worker` | Import worker: reclaims queued/interrupted jobs |
+| `npm run bot` | Run the standalone Telegram bot process (`bot/src/index.ts`) |
+| `npm run bot:dev` | Same, with watch/restart on changes |
 
 ---
 
@@ -141,45 +319,97 @@ Sign in with the seeded username/password.
 prisma/
   schema.prisma            # domain model (see below)
   migrations/              # committed, applied by db:migrate / db:deploy
-  seed.ts                  # creates the single personal account
+  seed.ts                  # creates the first admin account (idempotent)
 prisma7.config.ts          # Prisma 7 config (schema path + DATABASE_URL)
 src/
   app/
     layout.tsx             # <html lang="he" dir="rtl">, global styles
-    login/page.tsx         # public
+    login/page.tsx         # public sign-in
+    signup/page.tsx        # public registration
     (app)/                 # authenticated route group
       layout.tsx           # nav shell; requireUser() guard
       page.tsx             # library
       recipes/new/page.tsx
       recipes/[id]/page.tsx
       recipes/[id]/edit/page.tsx
+      folders/page.tsx     # folders + subfolders, sharing
+      shopping-list/       # named lists (index, one list, add selected recipes)
+      import/              # URL import status + conversation import review
+      settings/            # telegram, mcp, profile
+      contact/             # issue reports + the user's request history
+      admin/               # accounts, activity, requests, AI usage
+      trash/page.tsx
     api/health/route.ts    # container health probe
-  components/              # server components + two client forms
+    api/bots/              # bot HTTP API (import, recipes, folders, chats, shopping lists)
+    api/mcp/route.ts       # remote MCP server for Meta Muse / AI clients
+    api/mcp-auth/          # OAuth 2.1 authorization server for Muse
+    api/well-known/        # OAuth discovery metadata (rewritten from /.well-known)
+  components/              # server components + client forms
   lib/
     i18n/he.ts             # every user-facing string
     quantity.ts            # deterministic quantity parsing ("1/2" -> 0.5, "חופן" -> unknown)
     dates.ts               # Asia/Jerusalem-safe date helpers
+    categories.ts          # folder helpers
   server/
     db.ts                  # single Prisma client (driver adapter)
-    auth/                  # password, session tokens, authenticate(), actions
+    auth/                  # password, session tokens, authenticate(), profile, actions
     recipes/               # schema (Zod), service, actions
+    categories/            # folders, subfolders, shares
+    shopping-list/         # schema (Zod), service, actions
+    import/                # URL/comment/conversation import pipeline
+    ai/                    # provider-agnostic AI extractor (DeepSeek first)
+    events/                # RabbitMQ publisher + durable bot import event outbox
+    bot/                   # link codes, bot chats, website actions
+    bot-api/               # shared bot API auth + route helpers
+    admin/                 # admin user management
+    activity/              # activity feed + retention
+    contact/               # issue reports / request center
+    mcp/                   # MCP tools + OAuth helpers
+    (Vitest tests are co-located next to the code they cover.)
+bot/
+  src/                     # standalone Telegram bot process (polling by default, optional webhook); see docs/bot/README.md
+    core/                  # channel-neutral router, commands, callbacks, sessions
+    features/              # linking, import flow, durable result delivery
+    render/                # recipe/failure message formatting
+    channels/telegram/     # Bot API client, update parser, HTTP webhook server
+    i18n/                  # he/en bot labels and error text
+tests/
+  automation/              # Playwright UI specs, support helpers, and the saved ChatGPT share fixture
+scripts/
+  worker.ts                # import recovery + cleanup loop
+  dev-local.sh             # one-command local stack (Compose + tunnel)
+  prepare-deploy.mjs       # builds the self-contained deploy/ folder
+  preflight-deploy.mjs     # production env preflight checks
+.dsh/skills/               # DSH chat skills for /run-local and /stop-local
+deploy/                    # generated by `npm run deploy:prepare` (git-ignored: app + bot + worker + Docker files)
 ```
 
 ### Boundaries that matter
 
 - `src/server/recipes/service.ts` is the **only** place that talks to Prisma for recipes. It
-  takes an `ownerId` on every call, so the website, and later Telegram, share one code path.
+  takes an `ownerId` on every call, so the website and the Telegram bot share one code path.
 - **DTOs never leak Prisma types.** Decimal → string, Date → ISO, so Client Components receive
   plain serializable objects.
 - **Authorization is checked inside every Server Action**, not just by hiding UI — Server
   Actions are reachable via direct POST.
-- **Source adapters and AI providers are absent, not stubbed** — adding them will not require
-  touching the recipe domain.
+- **Source adapters and AI providers are explicit modules** — the conversation importer has its
+  own adapter and optional DeepSeek fallback (behind `src/server/ai/`), without touching the recipe
+  domain; generic AI extraction for URL text is still not built.
 
 ## Data model
 
 `User` → `Recipe` → { `Ingredient`, `InstructionStep`, `RecipeSource`, `CookingAttempt`, `ImportJob` }.
 All recipe-scoped rows cascade from `Recipe`, so deleting a recipe deletes its personal data.
+`User` also owns named `ShoppingList`s and their `ShoppingListItem`s.
+Bot support adds `BotChat` (a linked channel chat → owner), `BotLinkCode` (one-time website code),
+`BotImportRequest` (durable per-chat delivery of an import result), and `BotSession` (reserved state
+for future interactive prompts). The `channel` column is free-form so another messaging channel does
+not need a migration. See [docs/bot/README.md](docs/bot/README.md#data-model).
+Admin support adds `User.isAdmin` (site admin), `User.disabledAt` (blocked account), and
+`ActivityLog` — an append-only feed with a nullable actor (`userId` becomes null when the account
+is deleted), a target snapshot, and JSON metadata. See
+[docs/ROADMAP_SAVI_SEPARATION.md](docs/ROADMAP_SAVI_SEPARATION.md) for the multi-user separation
+work this sits on.
 
 Rules encoded in the schema and services:
 
@@ -195,30 +425,61 @@ Rules encoded in the schema and services:
 - Deletion is two-phase: `Recipe.deletedAt` marks a recipe as trashed (invisible to the library,
   read-only, restorable), and only a separate "delete forever" removes the row and its children.
   The retention window is `TRASH_RETENTION_DAYS` (default 7).
+- `ShoppingList` is a named, owner-scoped list; `ShoppingListItem.listId` cascades from it, so
+  deleting a list removes its items but never the source recipes. Items are snapshots owned by the
+  user, not a live view: name, amount, notes, and recipe title are copied when the item is added.
+  `recipeId` uses `ON DELETE SET NULL` for the link, while `recipeTitle` keeps the attribution
+  after the recipe is gone; the UI shows the live title while the recipe exists (renames stay in
+  sync). Exporting into a list dedupes per (recipe, name, unit, quantity) **within that list**, so
+  merging never doubles a row; distinct amounts of the same ingredient stay separate, and the same
+  recipe can appear on several lists. The first iteration's implicit list was migrated to one
+  "legacy" list per owner.
 - Cooking outcome lives on `CookingAttempt`, never as a boolean on `Recipe`. The "latest
   outcome" is derived on read.
 - `RecipeSource` keeps the original URL, platform, source type, access status, and retrieval
   time — provenance survives edits.
 - `Recipe.extractionJson` / `ImportJob.extractionJson` are reserved for raw pipeline output, so a
   future re-import can never silently overwrite the user's edits.
+- `BotImportEvent` is the durable outbox row for a bot import (one per BOT job): created at
+  submission, claimed with `PENDING -> SENDING`, published to RabbitMQ with publisher confirms when
+  the job reaches a terminal status, and retried by the worker. Subscriber registration lives in
+  RabbitMQ (each bot declares a durable queue and binds it to the exchange), so the site stores no
+  subscriber list.
+- Imports allocate the future recipe id as the `ImportJob.id` (`recipe.id = job.id`), which is what
+  lets the bot API return a real recipe id before extraction finishes.
 - Enums (`RecipeStatus`, `CookingOutcome`, `AccessStatus`, …) are real Prisma enums; SQLite
   stores them as text and Prisma validates them at the client boundary. `platform` stays a free
   string so new adapters do not need a migration.
 
 ## Importing a recipe from a URL
 
-`/import` accepts an `http(s)` link. The pipeline is deterministic and staged:
+Link imports are available from `/recipes/new` (alongside manual creation), from the Telegram bot,
+and from `POST /api/bots/import`. The shared pipeline is deterministic and staged:
 
 ```text
 validate URL ──▶ fetch page ──▶ extract ──▶ create NEEDS_REVIEW draft
-(SSRF guards)    (DNS-pinned,    (Schema.org
-                  capped)         JSON-LD)
+(SSRF guards)    (DNS-pinned,    (JSON-LD → microdata →
+                  capped)         visible page text)
 ```
+
+Non-Facebook links are recipe pages themselves, so extraction walks three layers and stops at the
+first that yields a recipe:
+
+1. **Schema.org JSON-LD** (`JSONLD`) — the exact, site-declared recipe: `@graph`, arrays of
+   `@type`, `schema.org` URL types, `mainEntity`, nested `HowToSection`, and one broken JSON-LD
+   block tolerated. Also supports `HowToStep` / `HowToSection` structures.
+2. **Schema.org microdata / simple RDFa** (`MICRODATA`) — the same properties marked with
+   `itemscope` / `itemprop` (or `typeof` / `property`), including `datetime`/`content` attributes,
+   ingredient lists, and HowToSection names. Covers the older WordPress recipe themes that never
+   emit JSON-LD.
+3. **Visible page text** (`PAGE_TEXT`) — for sites with no structured data at all. The article/main
+   text (noise-stripped) is fed through the same deterministic parser used for captions, which
+   recognises `מצרכים` / `אופן הכנה` and `Ingredients` / `Instructions` headings and checkbox
+   bullets (`▢`, `☐`, …). If the first `<article>` is a comment/sidebar and yields nothing, the
+   noise-stripped `<body>` is tried as a second scope. Drafts land in `NEEDS_REVIEW`.
 
 What it does today:
 
-- **Schema.org `Recipe` only.** Handles `@graph`, arrays of `@type`, `schema.org` URL types,
-  `mainEntity`, nested `HowToSection`, and tolerates one broken JSON-LD block.
 - **Drafts, never silent approvals.** Every import lands as `NEEDS_REVIEW` with a draft banner;
   unknown fields stay empty and appear in the missing-information list.
 - **Ingredient lines parsed deterministically** (`"2 כוסות קמח"`, `"1/2 cup sugar"`,
@@ -228,15 +489,31 @@ What it does today:
 - **Honest failures** with stable codes: `BLOCKED_URL`, `UNSAFE_PORT`, `HTTP_ERROR`,
   `NOT_HTML`, `FETCH_TOO_LARGE`, `FETCH_TIMEOUT`, `TOO_MANY_REDIRECTS`, `NO_STRUCTURED_RECIPE`.
   The job page explains the failure and offers retry or manual entry.
+- **Facebook links** take the dedicated caption → author comment → author link path described
+  below.
 
-Not supported yet (by design): pages that render recipes with JavaScript only, pages without
-Schema.org data (needs the AI stage), `robots.txt` checks, Facebook/Instagram, and pasted text.
+Not supported yet (by design): pages that render recipes with JavaScript only, `robots.txt`
+checks, AI extraction for free-form text without section headings, Instagram, and sites that block
+the fetcher's honest user agent.
 
 ### Facebook posts, reels, and videos
 
-A **public** Facebook link can be imported without any login. The adapter reads the caption the page
-already serves to anonymous clients (embedded JSON first, preview metadata second), then the same
-deterministic caption parser extracts the recipe:
+A **public** Facebook link can be imported without any login. The adapter tries the places a recipe
+can live, in order, and stops at the first one that yields a structured recipe:
+
+1. **Caption** (`CAPTION`) — the text the page already serves to anonymous clients (embedded JSON
+   first, preview metadata second), parsed by the deterministic caption parser.
+2. **Comments by the post's own author** (`COMMENT`) — public post/video pages embed a few top
+   comments (and any replies included with them) in their JSON. Only comments written by the account
+   that published the post are considered — a specific comment or a nested reply. Owner names come
+   from `"owner"` / `owner_as_page` JSON, the caption credit, and the URL handle, and are matched by
+   display name or profile URL. A reel page embeds no comments, so when the caption yields nothing
+   the pipeline fetches the canonical video page (`watch/?v=<id>`) once to read them.
+3. **A recipe link published by the author** (`LINK_FROM_CAPTION` / `LINK_FROM_COMMENT`) — external
+   links in the caption or in the author's visible comments are followed through the generic
+   Schema.org webpage extractor. Links posted by other commenters are ignored.
+4. **Not found** — the job fails with `RECIPE_NOT_FOUND`; the job page explains what was searched
+   and keeps the manual-entry and paste-comment paths available.
 
 ```text
 facebook.com/reel/<id>            -> VIDEO
@@ -256,19 +533,20 @@ What it does **not** do, deliberately:
 - **No login, no credentials, no session/cookie automation.** Private or friends-only posts return
   `CAPTION_UNAVAILABLE` and the UI asks you to paste the text or add the recipe manually. (Rationale,
   including the Graph API alternative for Pages you administer: [ADR 0003](docs/adr/0003-facebook-adapter.md).)
-- **Comments are not read automatically** (they are login-walled; see ADR 0003). A recipe that lives
-  in a comment uses the paste path on `/import`, or the Graph API with a Page you administer.
-- **Free-form captions** with no headings do not become structured recipes yet — you get the caption
-  verbatim in the draft notes plus a `no_sections_detected` flag. That is the AI stage.
-- One useful escape hatch exists: if the caption contains a link to the recipe page and has no sections,
-  the pipeline follows that link and imports the page's Schema.org data (`LINK_FROM_CAPTION`).
+- **Only the comments Facebook server-renders are searched.** A public video page exposes a couple of
+  top comments without login, not the whole thread; a recipe comment deeper in the thread is not
+  reachable automatically. In that case the job reports `RECIPE_NOT_FOUND`, and the paste path below
+  (or the Graph API with a Page you administer) is the fallback.
+- **Free-form captions/comments** with no headings do not become structured recipes yet — a Facebook
+  post with no recognizable recipe now fails with `RECIPE_NOT_FOUND` instead of creating a verbatim
+  draft. That is the AI stage.
+- **Same-author only**: comments and links from other users are ignored even when they contain a
+  recipe.
 
 ### Recipe is in the comments? Paste it
 
-Recipe text often sits in a comment (or a nested reply) rather than the caption. Facebook does **not**
-serve comment bodies to anonymous clients — verified: `mbasic` redirects to login, the public comments
-plugin returns a JS shell, and the post JSON only carries a `if_viewer_can_see_comments` permission
-node. So the import page offers a **paste** path:
+Recipe text often sits in a comment (or nested reply) that Facebook does not render for anonymous
+clients. The import page offers a **paste** path for those cases:
 
 - copy the author's comment, paste it into "המתכון בתגובות? מדביקים אותו כאן";
 - the same deterministic parser turns `מצרכים` / `אופן הכנה` into ingredients and steps (nested replies
@@ -291,6 +569,45 @@ sweeps on load as well, so deletions happen even when the worker is not running.
 A single atomic `updateMany` is the claim, so the website and the worker never process the same
 job twice. Compose runs the worker as a second service.
 
+### Bot HTTP API
+
+External bots use `/api/bots/*` without touching the database. Full reference:
+[`docs/bot/api.md`](docs/bot/api.md); rationale: [ADR 0007](docs/adr/0007-bot-api-webhooks.md)
+and [ADR 0008](docs/adr/0008-rabbitmq-bot-events.md).
+
+- **Auth:** `Authorization: Bearer $BOT_API_TOKEN` (or `X-Bot-Token`); without a configured
+  token (24+ chars) the API returns `503`. The token is trusted server-to-server configuration;
+  every data endpoint requires an explicit `userId` (missing → `400`, unknown → `404`, disabled →
+  `403`). The shared token still has no per-bot identity; see
+  [ADR 0008](docs/adr/0008-rabbitmq-bot-events.md) for the JWT/per-bot key recommendation when the
+  bot surface grows.
+- **Async import:** `POST /api/bots/import` with `{ url, userId }` returns `202 { recipeId, status:
+  "queued" }` immediately. The id is pre-allocated (`ImportJob.id`) and becomes the recipe id; the
+  pipeline runs via `after()` and the worker still recovers it. Fetching the id while pending returns
+  `202`; after a failed import it returns `404` with the import error.
+- **Recipes:** `GET /api/bots/recipes` searches/lists (title, ingredient, folder, favorites, sort,
+  pagination); `GET /api/bots/recipes/:id` returns the full recipe detail, sources, `folder`, and
+  `links: { origin, recipe }`; `PATCH` edits; `DELETE` trashes; `/approve`, `/restore`, `/cook`
+  cover the lifecycle. `folder` is the API name for the recipe's folder (`category` internally).
+- **Folders:** `GET /api/bots/folders` lists own + shared folders with counts; `POST` creates one.
+  Recipes inside a folder come from `GET /api/bots/recipes?folder=<id>` (subfolders included).
+- **Shopping lists:** named-list endpoints (`/api/bots/shopping-lists…`) cover create, list, view
+  items, rename, delete, add a recipe to a specific list, add/check/remove items, and clear. The
+  legacy `POST /api/bots/shopping-list` with `{ recipeId, userId }` still merges into the most
+  recently changed list, creating it on demand. Re-adding is deduped (`added`/`skipped`).
+- **RabbitMQ events (only bot API imports):** the site asserts the durable topic exchange
+  `RABBITMQ_EXCHANGE` (default `savora.events`) and publishes one persistent message per
+  completed/failed BOT import with routing key `import.completed` or `import.failed`. The payload
+  includes `recipeId`, `jobId`, links, and errors; `messageId` is the job id. Bots subscribe by
+  declaring their own durable queue and binding it (e.g. `import.#`) — there is no site-side
+  subscriber registry. Website and Telegram imports never publish events.
+- **Delivery durability:** a `BotImportEvent` outbox row is created at submission, claimed with
+  `PENDING -> SENDING`, and marked `PUBLISHED` only after RabbitMQ confirms the persistent publish.
+  Failures retry with 30 s doubling backoff (5 attempts, then `FAILED`); the worker retries due rows
+  and recovers stale claims. Publishing is at-least-once, so bots should dedupe on `jobId` +
+  `event`. Set `RABBITMQ_URL` to enable events; without it imports still work but no bot events are
+  produced.
+
 ### SSRF protection
 
 Two independent layers, because validating a hostname and then letting the HTTP client resolve it
@@ -303,7 +620,7 @@ again is a DNS-rebinding hole:
    when any resolved address is private, loopback, link-local, CGNAT, multicast, or metadata
    space. The socket connects to the vetted address, so nothing can be re-pointed afterwards.
 
-Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
+Requests are also bounded: ≤ 3 redirects, 10 s deadline, 5 MB body, HTML only.
 
 ## Testing
 
@@ -311,7 +628,7 @@ Requests are also bounded: ≤ 3 redirects, 10 s deadline, 2 MB body, HTML only.
 npm test
 ```
 
-205 tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+671 Vitest tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -340,40 +657,137 @@ migrations, and cover:
   operations,
 - draft approval: DRAFT/NEEDS_REVIEW -> READY, no-op for ready/archived/trashed recipes, and
   owner scoping,
+- shopping lists: creating/renaming/deleting named lists, index counts and ordering, exporting
+  into a new or existing list with recipe attribution and selection order, merge idempotency
+  (identical rows skipped, different amounts kept, the same ingredient from another recipe kept),
+  list isolation, foreign/trashed lists and recipes, manual items, check/clear/remove per list,
+  ownership isolation for every read and write, and attribution surviving recipe deletion while
+  following renames,
+- generic webpages: JSON-LD (existing), Schema.org microdata and RDFa extraction (ingredients,
+  times, author, HowToStep/HowToSection), visible-page-text fallback with checkbox bullets,
+  body-scope fallback when the first article is a comment/sidebar, microdata precedence over text,
+  and the existing `NO_STRUCTURED_RECIPE` failure;
 - Facebook imports: a public reel caption → 15-ingredient draft with `VIDEO` + reel id provenance, a
-  login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption → verbatim caption in the
-  notes with a warning, and a caption link → `LINK_FROM_CAPTION` import.
+  login wall → `CAPTION_UNAVAILABLE` with no draft, an unstructured caption with no other source →
+  `RECIPE_NOT_FOUND`, and a caption link → `LINK_FROM_CAPTION` import. Facebook **posts** whose
+  recipe is in the post text (`POST` source type, slug/pfbid URL ids) and a post author's recipe
+  comment matched through the page name in the title. The layered lookup: the author's recipe in a
+  nested reply (`COMMENT` source), other users' comments ignored, the reel → watch-page comment
+  fetch, a recipe link in the author's comment (`LINK_FROM_COMMENT`) with other users' links
+  ignored, caption precedence over comments, and an `og:description` anchor so a related post's
+  recipe cannot be mistaken for the post caption. Adapter unit tests cover comment extraction
+  (top-level + nested replies, dedupe), owner names/aliases and matching by name or profile URL,
+  post URL shapes, page-name-from-title detection, and keeping comment bodies out of the caption
+  candidates.
+- AI conversation import: transcript parsing, Markdown/component sanitization, multiple recipes in
+  one conversation, versions/variants, partial-change proposals, the saved real ChatGPT share
+  payload, share-link filtering and failure cases, persistence/processing, idempotent save,
+  discard, owner isolation/history, and the optional DeepSeek fallback with an injected provider;
+- bot API: auth (configured/unconfigured, Bearer/X-Bot-Token, timing-safe mismatch), recipe lookup
+  with origin/site links and trashed recipes hidden, pending/failed import states, current shopping
+  list creation/merge/multi-list selection/ownership, and recipe-without-ingredients handling;
+- RabbitMQ bot events: config validation and exchange defaults, BOT-only enqueueing (website and
+  Telegram imports produce no event), outbox idempotency, `import.completed`/`import.failed`
+  payloads with recipe id/links (including `schemaVersion`), non-BOT safety, backoff retry and
+  terminal failure, worker retry, and the pipeline creating `recipe.id = job.id` and publishing only
+  for bot API imports;
 
 The UI was additionally verified end to end in headless Chrome — login → create a recipe with a
 fraction → record a cooking attempt → edit → search → filter → delete, and for imports: submit a
 real recipe URL → watch polling flip the job to completed → open the draft → confirm the draft
 banner and source link → failure state for a page without structured data → a private URL
-rejected in the form → delete the draft. Zero client-side errors. Real-world check: importing
+rejected in the form → delete the draft. The shopping lists were driven the same way: create a
+list → select two recipes → export into the existing list (3 attributed ingredients) → re-export
+reports 3 duplicates and the list stays at 3 rows → create a second list and export one recipe into
+it → add a manual item → check it off → remove bought → rename the list → export into a newly named
+list → an export with no ingredients does not leave an empty list → delete a list and confirm the
+nav badge. Zero client-side errors. Real-world check: importing
 `bbcgoodfood.com/recipes/pasta-salmon-peas` produced an 8-ingredient, 4-step draft with servings
-and times; the worker independently imported an orphaned job into a 13-ingredient draft.
+and times; the worker independently imported an orphaned job into a 13-ingredient draft. Live
+Facebook checks: two public videos/reels returned their captions, owner names, and (via the reel's
+canonical watch page or the video page directly) 2 top comments — none by the owner, so the layered
+lookup correctly found no author comment instead of importing someone else's recipe. Two public
+Hebrew Page **posts** parsed from the post text into 11-ingredient/5-step and 17-ingredient/11-step
+recipes; anchoring to `og:description` was verified against a real post page that also embeds a
+longer related English “Fruit Salad” recipe. A real Hebrew recipe site with no JSON-LD and no
+microdata (`chefgalibenshimon.co.il`) produced a 9-ingredient/7-step draft from the visible page
+text after comment areas were stripped.
+
+### UI automation
+
+```bash
+npm run test:automation
+```
+
+Playwright drives a real Chrome session against an isolated server with a fresh disposable
+database (it never touches `prisma/dev.db` or the Docker volume). The conversation-import spec
+pastes the locally saved ChatGPT share fixture, checks that the review UI shows **two** recipes
+with the follow-up questions as proposals and the sauce variants as versions, saves both
+candidates, and verifies both recipes appear in the library with no browser errors. See
+[`tests/automation/README.md`](tests/automation/README.md).
 
 ## Deployment (home server / Orange Pi)
 
+Step-by-step testing, Docker deployment, HTTPS, Savi setup, and verification checklist:
+**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
+Build the self-contained deployment folder from the source checkout, then copy only that folder to
+the host:
+
 ```bash
-cp .env.example .env                  # AUTH_SECRET, SEED_*, APP_BASE_URL
-docker compose up -d --build
-docker compose exec app npx prisma db seed   # first run only
+npm run deploy:prepare
+rsync -a deploy/ user@your-host:~/savora/
 ```
 
-- The SQLite file lives in the `recipe-data` volume (`/data/recipe-library.db`), so rebuilding
+On the host, from that folder:
+
+```bash
+cp .env.example .env                  # then set AUTH_SECRET, SEED_*, APP_BASE_URL, Telegram/RabbitMQ
+chmod 600 .env                        # secrets stay readable only by the owner
+docker compose build
+docker compose run --rm --no-deps app node scripts/preflight-deploy.mjs   # blocks on placeholders
+docker compose up -d --build
+```
+
+First start **initializes the data automatically**: the app container applies pending migrations
+and creates the first admin from `SEED_*` only when the database has no accounts. No manual seed
+step is needed, and restarts/rebuilds never reset an existing password. To reset the seeded admin
+password later, run `docker compose exec app npx prisma db seed` explicitly.
+
+`deploy/` includes the Savora website, Savi bot, import worker, RabbitMQ Compose config, Prisma
+migrations/seed, the container start/preflight scripts, the Docker files, and the deployment-facing
+docs (`docs/DEPLOYMENT.md`, `docs/bot/*`). Tests, ADRs/design docs, caches, local databases, and
+`.env` are not included. It is generated and git-ignored; edit the repository and rerun
+`npm run deploy:prepare`.
+
+> The current image uses SQLite. Deploy this stack to an always-on Docker host (VPS/home server).
+> The optional `cloudflared` Compose profile is for **development/testing only** and is not needed
+> in production. Netlify + Supabase requires Phase 1 of the
+> [separation roadmap](docs/ROADMAP_SAVI_SEPARATION.md); do not deploy this image to Netlify.
+
+- The SQLite file lives in the `savora-data` volume (`/data/savora.db`), so rebuilding
   the image never touches your data.
 - Migrations run automatically on container start (`prisma migrate deploy`).
 - Health: `docker compose ps` shows the container healthy via `/api/health`.
 - If the site is reachable from outside the LAN, put it behind HTTPS (Caddy, Tailscale, or a
   reverse proxy). With `NODE_ENV=production` the session cookie is `Secure`, so plain HTTP over
   the internet will not keep you signed in — by design.
+- The Compose stack also runs Savi, the Telegram bot (`savora-bot`). Its default polling mode needs
+  no published port or public URL; port 8081 is the internal health check (publish it only if you
+  later enable webhook mode). The first admin is created automatically on first start from
+  `SEED_*`; after that, follow [docs/bot/telegram-setup.md](docs/bot/telegram-setup.md) to create
+  the bot, configure `TELEGRAM_*`, and link your account.
+- RabbitMQ (`savora-rabbitmq`) is part of the Compose stack for bot import events: broker
+  port 5672 and management UI http://localhost:15672 (change `RABBITMQ_*` in `.env`). Bots connect
+  with the same credentials and declare their own queues; the app publishes to the
+  `RABBITMQ_EXCHANGE` topic exchange. Data survives restarts in the `rabbitmq-data` volume.
 
 ### Backup and restore
 
 ```bash
 # consistent SQLite backup while the app is running
-docker compose exec app node -e "const db=require('better-sqlite3')('/data/recipe-library.db'); db.backup('/tmp/backup.db').then(()=>console.log('ok'))"
-docker compose cp app:/tmp/backup.db ./recipe-library-$(date +%F).db
+docker compose exec app node -e "const db=require('better-sqlite3')('/data/savora.db'); db.backup('/tmp/backup.db').then(()=>console.log('ok'))"
+docker compose cp app:/tmp/backup.db ./savora-$(date +%F).db
 ```
 
 Restore by stopping the stack, replacing the file inside the volume, and starting again.
@@ -381,39 +795,103 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 
 ## Security notes
 
-- Secrets only in `.env` (git-ignored); `.env.example` contains placeholders.
+- Secrets only in `.env` (git-ignored, `chmod 600`); `.env.example` contains placeholders that the
+  app rejects as real secrets, so a copied-but-unedited file fails closed instead of signing
+  sessions with a publicly known key. `DEEPSEEK_API_KEY` is a server-side secret: keep it in
+  `.env` (Docker Compose passes `.env` to the app and worker), never in `NEXT_PUBLIC_*` or source
+  control. It is only used for the optional conversation AI fallback; leave it empty to disable.
+  The default model is `deepseek-flash`; pricing env vars (`DEEPSEEK_PRICE_*` and
+  `DEEPSEEK_PEAK_MULTIPLIER`) control the estimated cost shown on the usage dashboard.
+- AI conversation import clears the raw transcript as soon as the user saves or discards a
+  candidate; only the extracted candidate/version/proposal evidence and recipe provenance remain.
 - Passwords: scrypt (N=16384, r=8, p=1) with a per-user salt, stored as a self-describing hash
   and compared with `timingSafeEqual`.
 - Sessions: HS256 JWT, httpOnly + `SameSite=Lax` + `Secure` in production, 30-day expiry,
-  signed with `AUTH_SECRET` (startup fails loudly if it is missing or too short).
-- Login throttle: 5 failures per 15 minutes per username. It is per-process and in memory —
-  enough for a personal app, documented as a limitation.
+  signed with `AUTH_SECRET` (the example placeholder and secrets under 32 characters fail closed).
+  Tokens carry the account's `sessionVersion`; a password reset or disable bumps it, revoking every
+  previously issued session even though the token itself is stateless.
+- Sign-in is by email (format-checked only, no verification mail); sign-up also asks for a
+  username. The profile page lets a signed-in user change avatar, username/display name, email
+  and password.
+- Login throttle: 5 failures per 15 minutes per email plus a 120-failure process-wide budget per
+  15 minutes. The attempt is reserved synchronously before scrypt, so a concurrent burst cannot
+  pass the check while the first hash is still running, and rotating emails cannot force
+  unlimited hashing. The email map is bounded; it remains per-process and in memory.
 - All input is validated with Zod before it reaches a service; every Server Action re-checks
   the session and re-scopes queries by `ownerId`.
-- No external content is fetched yet. When the import pipeline lands, the brief's SSRF rules
-  (block private IPs, re-check redirects, size/time limits) and "treat fetched text as data,
-  not instructions" must be implemented in the fetch layer, not the domain.
+- Admin area: `/admin` pages are gated by `requireAdmin()` (404 for non-admins), and every admin
+  Server Action re-checks that the actor is an active admin inside the service. Self-disable and
+  self-delete are refused, and the last active admin can never be disabled or deleted. Disabled
+  accounts are rejected at sign-in, treated as signed out by `getCurrentUser` (disabled check and
+  session-version check) on every request, blocked at the shared `submitImport` seam, and their
+  linked bot chats and bot API results are refused while disabled. Password resets bump
+  `sessionVersion` and sign out other open sessions.
+- Imports fetch external pages through the SSRF-pinned fetcher: private/CGNAT/loopback addresses
+  are blocked (including legacy/tunnelling IPv4-in-IPv6 forms: IPv4-compatible, NAT64, 6to4,
+  Teredo, and site-local), redirects are re-validated, and requests have size and time caps.
+  Fetched text is treated as data, not instructions.
+- Telegram bot: account linking is a single-use, 10-minute code bound to the signed-in owner and
+  acts per chat (private or group); a linked group shares its owner's library with all members;
+  webhook mode requires the Telegram secret-token header and is body-capped; polling mode needs no
+  inbound port; the bot token is never logged; a chat whose owner is disabled is treated as
+  unlinked. See [docs/bot/README.md](docs/bot/README.md#security-and-scope).
+- RabbitMQ: change the Compose `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` defaults, keep the
+  broker/management ports on the LAN (or firewalled), and use `amqps://`/TLS for a remote broker.
+  Bot events are authenticated by broker credentials/vhost; the site does not sign individual
+  messages. The bot HTTP API uses one shared `BOT_API_TOKEN`, not per-bot credentials.
 
 ## Known limitations
 
-- One owner only (the schema is multi-user ready; the UI is not).
+- Accounts: the first site admin is created automatically on first start from `SEED_*` (or
+  manually with `npm run db:seed`), and additional users can register at `/signup`. Registration
+  is **open** — anyone who can reach the site can create an account — so restrict the site at the
+  reverse proxy or keep it LAN-only if it should stay private. Admins can view, disable/enable,
+  reset passwords, and delete accounts, but cannot grant or revoke admin from the UI. Disabling
+  bumps `sessionVersion`, so re-enabling does not restore sessions issued before the disable.
+- Telegram bot: text messages only in private chats, groups, and supergroups (photo captions and
+  `text_link` entities are not read; groups need BotFather privacy mode disabled for ordinary
+  messages); one bot process per token/database; a rare duplicate result message is possible if the
+  bot crashes after Telegram accepts a send and before the request is marked `SENT`; long recipes
+  keep ingredients and both links but shorten cooking steps. WhatsApp and interactive follow-ups
+  (e.g. shopping-list prompts) are scaffolded but not implemented. See
+  [docs/bot/README.md](docs/bot/README.md).
+- Shopping lists have no archive or completed-trip history (delete a list when the trip is done) and
+  no print/share output yet. The same ingredient from two recipes stays on two lines, each
+  attributed, because quantities are not summed or converted across units.
 - Expired trash is purged when the worker runs or when `/trash` is opened; with neither running, a
   trashed recipe lingers a little longer (never the other way around).
-- Facebook: captions only, public posts only; comments and private posts need the paste fallback, and
-  Facebook can change its markup at any time (that degrades to `PARTIAL`/`CAPTION_UNAVAILABLE`).
-- Import supports only pages that publish Schema.org `Recipe` data; JavaScript-rendered pages and
-  text-only pages need the AI stage (Phase 3b).
+- Facebook: public posts only; a public page embeds only a few top comments, so an author's recipe
+  in a deeper comment needs the paste fallback (or an authorized Graph API path), and Facebook can
+  change its markup at any time (that degrades to `PARTIAL`/`CAPTION_UNAVAILABLE`).
+- Import supports pages with Schema.org JSON-LD, Schema.org microdata/RDFa, or recognizable visible
+  recipe text; JavaScript-rendered pages, free-form text without headings, and image/video-only
+  sources need the AI stage (Phase 3b).
 - No `robots.txt` enforcement, no retries/back-off for failed jobs, and no duplicate detection —
   importing the same URL twice creates two drafts until Phase 6.
 - Library search/filter/sort happen in the service after loading the owner's recipes. Fine for
   hundreds of recipes; move to SQL/denormalized counters when it matters.
-- The login throttle resets on restart.
-- No photos, tags/collections, duplicate detection, or URL import yet.
+- The login throttle is per-process and in memory: it resets on restart, is not shared across
+  replicas, and its process-wide budget means a flood of failed logins can temporarily deny new
+  sign-ins until the 15-minute window expires. Put per-IP limits at the reverse proxy for
+  internet-facing deployments.
+- No photos, tags, or duplicate detection yet; organization is by folders, favorites, and search.
 - The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
   `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
-- `npm audit` reports 3 high-severity advisories in `effect`, pulled in transitively by
-  `@prisma/config` (Prisma CLI, dev-time only). No runtime exposure; tracked for the next Prisma
-  patch.
+- `npm audit` reports advisories in Cheerio's HTML-parsing transitives (`parse5`, `domutils`,
+  `htmlparser2`, `css-select`/`css-what`) that run on imported pages, plus Prisma CLI-only ones
+  (`effect`, `mysql2`). Cheerio 1.2.0's ranges have no patched parser as of this audit; imports
+  sit behind the authenticated/bot-linked boundary and fetches are capped at 5 MB. Track upstream
+  releases and consider an isolated parser process or an HTML complexity cap.
+- Bot API limits: one shared token (no per-bot identity/JWT yet), events are published only for
+  `BOT` imports, and there is no site UI for RabbitMQ subscribers or event history. All data
+  endpoints are owner-scoped by `userId` (`GET /api/bots/recipes/:id` is no longer global).
+  Imports are URL-only; there is still no hosted OpenAPI document for the REST API. A recipes-only
+  MCP server for Meta Muse / AI clients lives at `/api/mcp` ([docs/mcp.md](docs/mcp.md)); OAuth 2.1
+  sign-in (DCR/CIMD, PKCE) is available through the pinned `mcp-auth-server` library, alongside
+  per-user personal tokens and the optional single-user env fallback. The OAuth grant is
+  all-or-nothing recipes (no read-only/write scopes yet), and the library is young (0.2.1).
+  RabbitMQ event publishing requires `RABBITMQ_URL`; without it imports succeed but no events are
+  emitted.
 
 ## Roadmap
 
@@ -421,18 +899,43 @@ Following the brief, in order:
 
 1. ~~**Phase 3a — deterministic import**~~: job table + worker, URL/SSRF guards, fetcher,
    Schema.org extraction, drafts, import UI. **Done.**
-2. **Phase 3b — AI extraction**: `AIRecipeExtractor` behind an interface (Gemini first) using the
-   readable-text evidence already stored on jobs, with Zod-validated output, confidence, and a
-   review flow for conflicts. Needs a provider key.
-3. **Phase 4 — Telegram channel** calling the same import service, allowlisted user IDs.
+2. **Phase 3b — AI extraction**: **partially done** for AI conversations — a provider-agnostic
+   `ConversationAIExtractor` with DeepSeek as the first implementation produces Zod-validated
+   proposals for partial changes. Generic URL-text AI extraction and conflict/confidence review
+   are still pending.
+3. ~~**Phase 4 — Telegram channel**~~ — **done**: standalone bot calling the same import service;
+   long polling by default with optional webhook; link-code binding per chat (private or group);
+   durable per-chat result delivery; full-recipe replies. See [docs/bot/README.md](docs/bot/README.md),
+   [ADR 0005](docs/adr/0005-telegram-bot.md), and
+   [ADR 0006](docs/adr/0006-polling-and-shared-chats.md). A WhatsApp adapter and interactive flows
+   (e.g. "save to shopping list?") remain future work.
 4. ~~**Phase 5 — Facebook adapter (public caption)**~~ — **done** (comments + Graph API remain). using only officially supported access paths, with graceful
    partial/blocked handling and a paste-text fallback.
 5. **Phase 6+** duplicate detection, retry/recovery, second source adapter, video understanding.
+6. **Hosting and bot separation** — move Savora to Netlify + Supabase Postgres, keep Savi and the
+   worker on a persistent host, then move Savi to the bot API + events later. Step-by-step plan
+   (including what is already prepared but unused): [docs/ROADMAP_SAVI_SEPARATION.md](docs/ROADMAP_SAVI_SEPARATION.md).
 
 ## Decisions
 
 Architecture and stack decisions, with trade-offs and revisit triggers, are recorded in
 [`docs/adr/0001-initial-architecture.md`](docs/adr/0001-initial-architecture.md) and
 [`docs/adr/0002-url-import-pipeline.md`](docs/adr/0002-url-import-pipeline.md) and
-[`docs/adr/0003-facebook-adapter.md`](docs/adr/0003-facebook-adapter.md). The original
-project brief lives in [`docs/PROJECT_BRIEF_RECIPE_LIBRARY.md`](docs/PROJECT_BRIEF_RECIPE_LIBRARY.md).
+[`docs/adr/0003-facebook-adapter.md`](docs/adr/0003-facebook-adapter.md) and
+[`docs/adr/0004-shopping-list.md`](docs/adr/0004-shopping-list.md) and
+[`docs/adr/0005-telegram-bot.md`](docs/adr/0005-telegram-bot.md) and
+[`docs/adr/0006-polling-and-shared-chats.md`](docs/adr/0006-polling-and-shared-chats.md),
+[`docs/adr/0007-bot-api-webhooks.md`](docs/adr/0007-bot-api-webhooks.md), and
+[`docs/adr/0008-rabbitmq-bot-events.md`](docs/adr/0008-rabbitmq-bot-events.md).
+Telegram-specific documentation lives separately under [`docs/bot/`](docs/bot/README.md). The original
+project brief lives in [`docs/PROJECT_BRIEF_SAVORA.md`](docs/PROJECT_BRIEF_SAVORA.md).
+
+---
+
+## License
+
+[MIT](LICENSE) © Savora contributors. You can use, modify, and redistribute the code under the
+terms of that license.
+
+The fixture under `tests/automation/fixtures/` is captured from a public ChatGPT share and is used
+only to exercise the conversation importer; its identifiers were anonymized before publishing.

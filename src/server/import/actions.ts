@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
+import type { ImportStage } from "@/generated/prisma/enums";
+
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
 
@@ -49,6 +51,80 @@ export async function submitImportAction(
   scheduleProcessing(result.jobId);
   revalidatePath("/import");
   redirect(`/import/${result.jobId}`);
+}
+
+export type InlineImportResult =
+  | { ok: true; jobId: string }
+  | { ok: false; message: string };
+
+/**
+ * URL import started from the New Recipe page. Instead of redirecting to the standalone import
+ * page, the caller stays on the page, polls `getInlineImportStatusAction`, and opens the prefilled
+ * hand-writing form once the draft exists.
+ */
+export async function submitInlineImportAction(rawUrl: string): Promise<InlineImportResult> {
+  const user = await requireUser();
+  const result = await submitImport({
+    ownerId: user.id,
+    url: typeof rawUrl === "string" ? rawUrl : "",
+    inputChannel: "WEBSITE",
+  });
+
+  if (!result.ok) return { ok: false, message: result.message };
+
+  scheduleProcessing(result.jobId);
+  revalidatePath("/import");
+  return { ok: true, jobId: result.jobId };
+}
+
+export type InlineImportStatus =
+  | { status: "QUEUED"; stage: ImportStage }
+  | { status: "RUNNING"; stage: ImportStage }
+  | { status: "COMPLETED"; recipeId: string | null }
+  | { status: "FAILED"; errorCode: string | null; errorMessage: string | null }
+  | { status: "BLOCKED"; errorCode: string | null; errorMessage: string | null }
+  | { status: "MISSING" };
+
+/** Owner-scoped status lookup for an import running inside the New Recipe page. */
+export async function getInlineImportStatusAction(jobId: string): Promise<InlineImportStatus> {
+  const user = await requireUser();
+  if (typeof jobId !== "string" || jobId === "") return { status: "MISSING" };
+
+  const job = await getImportJob(user.id, jobId);
+  if (!job) return { status: "MISSING" };
+
+  if (job.status === "QUEUED" || job.status === "RUNNING") {
+    return { status: job.status, stage: job.stage };
+  }
+  if (job.status === "COMPLETED") {
+    return { status: "COMPLETED", recipeId: job.recipeId };
+  }
+  return { status: job.status, errorCode: job.errorCode, errorMessage: job.errorMessage };
+}
+
+export type InlinePasteResult =
+  | { ok: true; recipeId: string }
+  | { ok: false; message: string };
+
+/**
+ * Pasted-text import started from the New Recipe page. The recipe is already created as a draft,
+ * so the caller only has to open the prefilled hand-writing form for it.
+ */
+export async function submitInlinePasteAction(input: {
+  text: string;
+  sourceUrl: string;
+}): Promise<InlinePasteResult> {
+  const user = await requireUser();
+  const result = await importPastedRecipe({
+    ownerId: user.id,
+    text: typeof input?.text === "string" ? input.text : "",
+    sourceUrl: typeof input?.sourceUrl === "string" ? input.sourceUrl : "",
+  });
+
+  if (!result.ok) return { ok: false, message: result.message };
+
+  revalidatePath("/");
+  return { ok: true, recipeId: result.recipeId };
 }
 
 /**

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import {
+  assignRecipesToCategory,
+  createCategory,
+  deleteCategory,
+  shareCategoryByEmails,
+} from "@/server/categories/service";
 import { prisma } from "@/server/db";
 
 import { parseLibraryQuery, parseRecipeFormData, type RecipeFormValues } from "./schema";
@@ -7,8 +13,11 @@ import {
   addCookingAttempt,
   createRecipe,
   deleteRecipe,
+  findRecipesByTitle,
   getRecipe,
+  listRecipeChoices,
   listRecipes,
+  listRecipesPage,
   approveRecipe,
   countRecipes,
   countTrashedRecipes,
@@ -30,12 +39,18 @@ async function resetDatabase(): Promise<void> {
   await prisma.recipeSource.deleteMany();
   await prisma.importJob.deleteMany();
   await prisma.recipe.deleteMany();
+  await prisma.recipeCategory.deleteMany();
   await prisma.user.deleteMany();
 }
 
 async function createUser(username: string): Promise<string> {
   const user = await prisma.user.create({
-    data: { username, displayName: username, passwordHash: "scrypt$test" },
+    data: {
+      username,
+      email: `${username}@test.invalid`,
+      displayName: username,
+      passwordHash: "scrypt$test",
+    },
     select: { id: true },
   });
   return user.id;
@@ -239,6 +254,52 @@ describe("listRecipes", () => {
 
     expect(await listRecipes(strangerId, libraryQuery())).toEqual([]);
     expect(await getRecipe(strangerId, recipeId)).toBeNull();
+  });
+});
+
+describe("listRecipesPage", () => {
+  it("slices the sorted list and reports totals", async () => {
+    const ownerId = await createUser("meital");
+    for (const title of ["א", "ב", "ג", "ד", "ה"]) {
+      await createRecipe(ownerId, recipeValues({ fields: { title } }));
+    }
+
+    const first = await listRecipesPage(
+      ownerId,
+      libraryQuery({ page: 1, pageSize: 2, sort: "title" }),
+    );
+    expect(first.total).toBe(5);
+    expect(first.pageCount).toBe(3);
+    expect(first.items.map((recipe) => recipe.title)).toEqual(["א", "ב"]);
+
+    const second = await listRecipesPage(
+      ownerId,
+      libraryQuery({ page: 2, pageSize: 2, sort: "title" }),
+    );
+    expect(second.items.map((recipe) => recipe.title)).toEqual(["ג", "ד"]);
+
+    const last = await listRecipesPage(
+      ownerId,
+      libraryQuery({ page: 3, pageSize: 2, sort: "title" }),
+    );
+    expect(last.items.map((recipe) => recipe.title)).toEqual(["ה"]);
+  });
+
+  it("clamps an out-of-range page to the last page", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues({ fields: { title: "א" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "ב" } }));
+
+    const page = await listRecipesPage(ownerId, libraryQuery({ page: 99, pageSize: 2 }));
+    expect(page.page).toBe(1);
+    expect(page.items).toHaveLength(2);
+    expect(page.pageCount).toBe(1);
+  });
+
+  it("returns a single empty page for an empty library", async () => {
+    const ownerId = await createUser("meital");
+    const page = await listRecipesPage(ownerId, libraryQuery({ page: 4, pageSize: 24 }));
+    expect(page).toMatchObject({ items: [], page: 1, pageSize: 24, total: 0, pageCount: 1 });
   });
 });
 
@@ -656,6 +717,59 @@ describe("approveRecipe", () => {
   });
 });
 
+describe("findRecipesByTitle", () => {
+  it("prefers exact normalized title matches over partial matches", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues({ fields: { title: "עוגה" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "עוגת שוקולד" } }));
+
+    const matches = await findRecipesByTitle(ownerId, "  עוגה  ");
+
+    expect(matches.map((recipe) => recipe.title)).toEqual(["עוגה"]);
+  });
+
+  it("returns every exact duplicate and all partial matches when there is no exact hit", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues({ fields: { title: "קציצות" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "קציצות" } }));
+    await createRecipe(ownerId, recipeValues({ fields: { title: "קציצות בית" } }));
+
+    expect((await findRecipesByTitle(ownerId, "קציצות")).map((r) => r.title)).toEqual([
+      "קציצות",
+      "קציצות",
+    ]);
+    expect((await findRecipesByTitle(ownerId, "קצי")).map((r) => r.title)).toHaveLength(3);
+  });
+
+  it("matches case and repeated whitespace, and excludes trash, archive, and other owners", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const live = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "  Pancakes   with  syrup " } }),
+    );
+    const trashed = await createRecipe(ownerId, recipeValues({ fields: { title: "pancakes" } }));
+    await trashRecipe(ownerId, trashed);
+    await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "pancakes", status: "ARCHIVED" } }),
+    );
+    await createRecipe(strangerId, recipeValues({ fields: { title: "pancakes" } }));
+
+    const matches = await findRecipesByTitle(ownerId, "pancakes with syrup");
+
+    expect(matches.map((recipe) => recipe.id)).toEqual([live]);
+  });
+
+  it("returns an empty list for a blank or unknown name", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues({ fields: { title: "קציצות" } }));
+
+    expect(await findRecipesByTitle(ownerId, "   ")).toEqual([]);
+    expect(await findRecipesByTitle(ownerId, "לא קיים")).toEqual([]);
+  });
+});
+
 describe("library summary provenance", () => {
   it("exposes the primary source for imported recipes", async () => {
     const ownerId = await createUser("meital");
@@ -684,5 +798,252 @@ describe("library summary provenance", () => {
 
     const [summary] = await listRecipes(ownerId, libraryQuery());
     expect(Date.parse(summary.createdAt)).not.toBeNaN();
+  });
+});
+
+describe("recipe categories", () => {
+  it("creates a new category while inserting a recipe", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגת גבינה", newCategoryName: "עוגות" } }),
+    );
+
+    const recipe = await getRecipe(ownerId, recipeId);
+    expect(recipe?.category?.name).toBe("עוגות");
+
+    const [summary] = await listRecipes(ownerId, libraryQuery());
+    expect(summary.category).toEqual({ id: recipe?.category?.id, name: "עוגות" });
+  });
+
+  it("reuses an existing category with the same name instead of duplicating it", async () => {
+    const ownerId = await createUser("meital");
+    await createRecipe(ownerId, recipeValues({ fields: { title: "עוגה", newCategoryName: "עוגות" } }));
+    await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגיות", newCategoryName: "  עוגות " } }),
+    );
+
+    const categories = await prisma.recipeCategory.findMany({ where: { ownerId } });
+    expect(categories).toHaveLength(1);
+  });
+
+  it("files a recipe into an existing owned category when editing", async () => {
+    const ownerId = await createUser("meital");
+    const category = await prisma.recipeCategory.create({
+      data: { ownerId, name: "מרקים" },
+      select: { id: true },
+    });
+    const recipeId = await createRecipe(ownerId, recipeValues({ fields: { title: "מרק" } }));
+
+    await updateRecipe(
+      ownerId,
+      recipeId,
+      recipeValues({ fields: { title: "מרק", categoryId: category.id } }),
+    );
+
+    expect((await getRecipe(ownerId, recipeId))?.category?.name).toBe("מרקים");
+  });
+
+  it("ignores a category id that belongs to another owner", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const foreign = await prisma.recipeCategory.create({
+      data: { ownerId: strangerId, name: "שלהם" },
+      select: { id: true },
+    });
+
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { categoryId: foreign.id } }),
+    );
+
+    expect((await getRecipe(ownerId, recipeId))?.category).toBeNull();
+  });
+
+  it("searches by category name and filters by category", async () => {
+    const ownerId = await createUser("meital");
+    const cakeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "קינוח מתוק", newCategoryName: "מאפים" } }),
+    );
+    await createRecipe(ownerId, recipeValues({ fields: { title: "מרק ירקות" } }));
+    const category = await prisma.recipeCategory.findFirstOrThrow({
+      where: { ownerId, name: "מאפים" },
+      select: { id: true },
+    });
+
+    const byCategoryName = await listRecipes(ownerId, libraryQuery({ q: "מאפים" }));
+    expect(byCategoryName.map((recipe) => recipe.id)).toEqual([cakeId]);
+
+    const inCategory = await listRecipes(ownerId, libraryQuery({ category: category.id }));
+    expect(inCategory.map((recipe) => recipe.id)).toEqual([cakeId]);
+
+    const unfiled = await listRecipes(ownerId, libraryQuery({ category: "none" }));
+    expect(unfiled.map((recipe) => recipe.title)).toEqual(["מרק ירקות"]);
+  });
+
+  it("leaves the recipe unfiled when its category is deleted", async () => {
+    const ownerId = await createUser("meital");
+    const category = await prisma.recipeCategory.create({
+      data: { ownerId, name: "זמני" },
+      select: { id: true },
+    });
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "נשאר", categoryId: category.id } }),
+    );
+
+    await deleteCategory(ownerId, category.id);
+
+    const recipe = await getRecipe(ownerId, recipeId);
+    expect(recipe).not.toBeNull();
+    expect(recipe?.category).toBeNull();
+  });
+
+  it("filters a parent folder to include the recipes in its subfolders", async () => {
+    const ownerId = await createUser("meital");
+    const parent = await createCategory(ownerId, "מאפים");
+    const child = await createCategory(ownerId, "עוגות", parent.id);
+
+    const parentRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "לחם", categoryId: parent.id } }),
+    );
+    const childRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגה", categoryId: child.id } }),
+    );
+    await createRecipe(ownerId, recipeValues({ fields: { title: "מרק" } }));
+
+    const inParent = await listRecipes(ownerId, libraryQuery({ category: parent.id }));
+    expect(new Set(inParent.map((recipe) => recipe.id))).toEqual(
+      new Set([parentRecipe, childRecipe]),
+    );
+
+    const inChild = await listRecipes(ownerId, libraryQuery({ category: child.id }));
+    expect(inChild.map((recipe) => recipe.id)).toEqual([childRecipe]);
+  });
+
+  it("shows shared-folder recipes to both sides and lets shared users add recipes", async () => {
+    const ownerId = await createUser("owner");
+    const friendId = await createUser("friend");
+    const strangerId = await createUser("stranger");
+    const root = await createCategory(ownerId, "משותף");
+    const child = await createCategory(ownerId, "תת", root.id);
+    const privateFolder = await createCategory(ownerId, "פרטי");
+    await shareCategoryByEmails(ownerId, root.id, ["friend@test.invalid"], true);
+
+    const ownerRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "של בעלים", categoryId: child.id } }),
+    );
+    const privateRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "פרטי", categoryId: privateFolder.id } }),
+    );
+    // The shared user files their own recipe into the shared subfolder.
+    const friendRecipe = await createRecipe(
+      friendId,
+      recipeValues({ fields: { title: "של חבר", categoryId: child.id } }),
+    );
+
+    const ownerList = await listRecipes(ownerId, libraryQuery());
+    expect(ownerList.map((recipe) => recipe.id)).toEqual(
+      expect.arrayContaining([ownerRecipe, friendRecipe]),
+    );
+    expect(ownerList.find((recipe) => recipe.id === friendRecipe)?.ownerName).toBe("friend");
+
+    const friendList = await listRecipes(friendId, libraryQuery());
+    expect(friendList.map((recipe) => recipe.id)).toEqual(
+      expect.arrayContaining([ownerRecipe, friendRecipe]),
+    );
+    expect(friendList.map((recipe) => recipe.id)).not.toContain(privateRecipe);
+    expect(friendList.find((recipe) => recipe.id === ownerRecipe)?.ownerName).toBe("owner");
+
+    const inRoot = await listRecipes(friendId, libraryQuery({ category: root.id }));
+    expect(new Set(inRoot.map((recipe) => recipe.id))).toEqual(
+      new Set([ownerRecipe, friendRecipe]),
+    );
+    const inPrivate = await listRecipes(friendId, libraryQuery({ category: privateFolder.id }));
+    expect(inPrivate).toEqual([]);
+
+    // Viewing a shared recipe works; private/foreign recipes stay hidden.
+    expect((await getRecipe(friendId, ownerRecipe))?.ownerName).toBe("owner");
+    await expect(getRecipe(friendId, privateRecipe)).resolves.toBeNull();
+    await expect(getRecipe(strangerId, ownerRecipe)).resolves.toBeNull();
+
+    // A shared user can move their own recipe into the shared folder, but cannot edit the owner's.
+    const unfiled = await createRecipe(friendId, recipeValues({ fields: { title: "שלי" } }));
+    await expect(assignRecipesToCategory(friendId, [unfiled], child.id)).resolves.toBe(1);
+    await expect(
+      updateRecipe(friendId, ownerRecipe, recipeValues({ fields: { title: "שינוי" } })),
+    ).rejects.toThrow("RECIPE_NOT_FOUND");
+  });
+
+  it("sharing only a subfolder does not expose its parent or sibling recipes", async () => {
+    const ownerId = await createUser("owner");
+    const friendId = await createUser("friend");
+    const root = await createCategory(ownerId, "אב");
+    const sharedChild = await createCategory(ownerId, "משותף", root.id);
+    const sibling = await createCategory(ownerId, "אח", root.id);
+    const hiddenGrandchild = await createCategory(ownerId, "נסתר", sharedChild.id);
+    await shareCategoryByEmails(ownerId, sharedChild.id, ["friend@test.invalid"], false);
+
+    const rootRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "באב", categoryId: root.id } }),
+    );
+    const siblingRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "באח", categoryId: sibling.id } }),
+    );
+    const sharedRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "במשותף", categoryId: sharedChild.id } }),
+    );
+    const hiddenRecipe = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "בנכד", categoryId: hiddenGrandchild.id } }),
+    );
+
+    const visible = await listRecipes(friendId, libraryQuery());
+    expect(visible.map((recipe) => recipe.id)).toEqual([sharedRecipe]);
+    for (const hiddenId of [rootRecipe, siblingRecipe, hiddenRecipe]) {
+      await expect(getRecipe(friendId, hiddenId)).resolves.toBeNull();
+    }
+  });
+});
+
+describe("listRecipeChoices", () => {
+  it("lists live owned recipes with their folder and excludes trash, archive, and other owners", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const category = await prisma.recipeCategory.create({
+      data: { ownerId, name: "עוגות" },
+      select: { id: true },
+    });
+    const cake = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגה", categoryId: category.id } }),
+    );
+    const soup = await createRecipe(ownerId, recipeValues({ fields: { title: "מרק" } }));
+    const trashed = await createRecipe(ownerId, recipeValues({ fields: { title: "בסל" } }));
+    await trashRecipe(ownerId, trashed);
+    await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "בארכיון", status: "ARCHIVED" } }),
+    );
+    await createRecipe(strangerId, recipeValues({ fields: { title: "שלהם" } }));
+
+    const choices = await listRecipeChoices(ownerId);
+
+    expect(choices).toHaveLength(2);
+    expect(choices).toEqual(
+      expect.arrayContaining([
+        { id: cake, title: "עוגה", categoryId: category.id },
+        { id: soup, title: "מרק", categoryId: null },
+      ]),
+    );
   });
 });

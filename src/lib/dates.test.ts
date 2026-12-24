@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, parseDateInput, toDateInputValue } from "@/lib/dates";
+import {
+  endOfZonedDay,
+  formatDate,
+  parseDateInput,
+  startOfZonedDay,
+  toDateInputValue,
+} from "@/lib/dates";
 
 describe("parseDateInput", () => {
   it("parses YYYY-MM-DD into a UTC noon anchor", () => {
@@ -38,5 +44,23 @@ describe("formatDate", () => {
 
   it("returns an empty string for invalid input", () => {
     expect(formatDate("not-a-date")).toBe("");
+  });
+});
+
+describe("zoned day bounds", () => {
+  it("uses Asia/Jerusalem midnight in winter (UTC+2)", () => {
+    expect(startOfZonedDay("2026-01-01")?.toISOString()).toBe("2025-12-31T22:00:00.000Z");
+    expect(endOfZonedDay("2026-01-01")?.toISOString()).toBe("2026-01-01T22:00:00.000Z");
+  });
+
+  it("uses Asia/Jerusalem midnight in summer (UTC+3)", () => {
+    expect(startOfZonedDay("2026-07-01")?.toISOString()).toBe("2026-06-30T21:00:00.000Z");
+    expect(endOfZonedDay("2026-07-01")?.toISOString()).toBe("2026-07-01T21:00:00.000Z");
+  });
+
+  it("returns null for invalid or empty dates", () => {
+    expect(startOfZonedDay("")).toBeNull();
+    expect(startOfZonedDay("not-a-date")).toBeNull();
+    expect(endOfZonedDay(null)).toBeNull();
   });
 });

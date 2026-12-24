@@ -4,6 +4,7 @@ import { parseRecipeCaption } from "./caption-parser";
 import {
   ENGLISH_CAPTION,
   HEBREW_CAPTION,
+  HUMMUS_CAPTION,
   UNSTRUCTURED_CAPTION,
 } from "./test-fixtures";
 
@@ -54,6 +55,119 @@ describe("parseRecipeCaption — real Hebrew caption", () => {
     if (!result) throw new Error("expected a parse");
     const everything = [...result.steps.map((step) => step.text), result.description].join(" ");
     expect(everything).not.toContain("#ויראלי");
+  });
+});
+
+describe("parseRecipeCaption — real hummus caption with leading-space bullets", () => {
+  it("keeps every ingredient and does not turn the ingredient list into steps", () => {
+    const result = parseRecipeCaption(HUMMUS_CAPTION);
+    expect(result).not.toBeNull();
+    if (!result) return;
+
+    expect(result.ingredients).toHaveLength(6);
+    expect(result.ingredients[0]).toMatchObject({
+      name: "גרגירי חומוס מבושלים, לאחר השרייה ובישול",
+      quantity: "450",
+      unit: "גרם",
+    });
+    expect(result.ingredients.map((ingredient) => ingredient.name)).toContain(
+      "מיץ מחצי לימון סחוט",
+    );
+    expect(result.ingredients[5]).toMatchObject({
+      name: "קוביות קרח",
+      quantity: "3–4",
+    });
+
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0]?.text).toContain("נעביר אותם למג’ימיקס");
+    expect(result.steps[0]?.text).not.toContain("450 גרם");
+    expect(result.steps[0]?.text).not.toContain("לשמור את הסרטון");
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("parseRecipeCaption — combined headings", () => {
+  it("parses Hebrew 'מצרכים ואופן הכנה' as ingredients followed by method", () => {
+    const result = parseRecipeCaption(
+      "חומוס ביתי\nמצרכים ואופן הכנה:\n2 כוסות גרגירי חומוס\n1 כפית מלח\nמערבבים הכל בבלנדר עד למרקם חלק.",
+    );
+
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.ingredients.map((ingredient) => ingredient.name)).toEqual([
+      "גרגירי חומוס",
+      "מלח",
+    ]);
+    expect(result.steps.map((step) => step.text)).toEqual([
+      "מערבבים הכל בבלנדר עד למרקם חלק.",
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("parses English 'Ingredients and instructions'", () => {
+    const result = parseRecipeCaption(
+      "Quick hummus\nIngredients and instructions:\n2 cups chickpeas\n1 tsp salt\nBlend everything until smooth.",
+    );
+
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.ingredients.map((ingredient) => ingredient.name)).toEqual([
+      "chickpeas",
+      "salt",
+    ]);
+    expect(result.steps.map((step) => step.text)).toEqual([
+      "Blend everything until smooth.",
+    ]);
+  });
+});
+
+describe("parseRecipeCaption — structural fallback without headings", () => {
+  it("uses a numbered method and quantity lines in Hebrew", () => {
+    const result = parseRecipeCaption(
+      "עוגה מהירה\n2 כוסות קמח\n1 כוס סוכר\n1. מערבבים את כל המצרכים.\n2. אופים 30 דקות.",
+    );
+
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.ingredients).toHaveLength(2);
+    expect(result.steps.map((step) => step.text)).toEqual([
+      "מערבבים את כל המצרכים.",
+      "אופים 30 דקות.",
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("uses numbering on ingredient and method lines together in Hebrew", () => {
+    const result = parseRecipeCaption(
+      "עוגה מהירה\n1. 2 כוסות קמח\n2. 1 כוס סוכר\n3. מערבבים הכל.\n4. אופים 30 דקות.",
+    );
+
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.ingredients).toHaveLength(2);
+    expect(result.steps).toHaveLength(2);
+  });
+
+  it("uses a numbered method and quantity lines in English", () => {
+    const result = parseRecipeCaption(
+      "Quick cake\n2 cups flour\n1 cup sugar\n1. Mix everything.\n2. Bake for 30 minutes.",
+    );
+
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.ingredients).toHaveLength(2);
+    expect(result.steps.map((step) => step.text)).toEqual([
+      "Mix everything.",
+      "Bake for 30 minutes.",
+    ]);
+  });
+
+  it("still returns null for promotional text with no ingredients or steps", () => {
+    expect(
+      parseRecipeCaption(
+        "היום הכנתי משהו מטורף במטבח ופשוט חייבים לנסות 😍\nכל הסיפור התחיל מזה שנשאר לי קצת בצק.",
+      ),
+    ).toBeNull();
   });
 });
 

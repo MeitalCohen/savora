@@ -212,7 +212,7 @@ describe("fetchHtml — transport failures", () => {
       },
     });
 
-    expect(capturedHeaders["user-agent"]).toContain("RecipeLibraryBot");
+    expect(capturedHeaders["user-agent"]).toContain("SavoraBot");
     expect(capturedHeaders.accept).toContain("text/html");
   });
 });

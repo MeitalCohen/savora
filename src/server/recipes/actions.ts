@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { he } from "@/lib/i18n/he";
 import { parseDateInput } from "@/lib/dates";
+import { logActivity } from "@/server/activity/service";
 import { requireUser } from "@/server/auth/current-user";
 
 import {
@@ -16,6 +17,7 @@ import {
   addCookingAttempt,
   approveRecipe,
   createRecipe,
+  getRecipe,
   purgeRecipe,
   restoreRecipe,
   setRecipeFavorite,
@@ -39,6 +41,15 @@ export async function createRecipeAction(
   if (!parsed.ok) return toErrorState(parsed.message, parsed.issues);
 
   const recipeId = await createRecipe(user.id, parsed.data);
+
+  await logActivity({
+    userId: user.id,
+    action: "RECIPE_CREATED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: parsed.data.title,
+    metadata: { channel: "WEBSITE" },
+  });
 
   revalidatePath("/");
   redirect(`/recipes/${recipeId}`);
@@ -67,6 +78,15 @@ export async function updateRecipeAction(
     throw error;
   }
 
+  await logActivity({
+    userId: user.id,
+    action: "RECIPE_UPDATED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: parsed.data.title,
+    metadata: { channel: "WEBSITE", status: parsed.data.status },
+  });
+
   revalidatePath("/");
   revalidatePath(`/recipes/${recipeId}`);
   redirect(`/recipes/${recipeId}`);
@@ -78,8 +98,17 @@ export async function approveRecipeAction(formData: FormData): Promise<void> {
   const recipeId = formData.get("id");
   if (typeof recipeId !== "string" || recipeId === "") return;
 
+  const recipe = await getRecipe(user.id, recipeId);
   const approved = await approveRecipe(user.id, recipeId);
   if (!approved) redirect(`/recipes/${recipeId}`);
+
+  await logActivity({
+    userId: user.id,
+    action: "RECIPE_APPROVED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: recipe?.title ?? null,
+  });
 
   revalidatePath("/");
   revalidatePath(`/recipes/${recipeId}`);
@@ -111,7 +140,17 @@ export async function trashRecipeAction(formData: FormData): Promise<void> {
   const recipeId = formData.get("id");
   if (typeof recipeId !== "string" || recipeId === "") return;
 
-  await trashRecipe(user.id, recipeId);
+  const recipe = await getRecipe(user.id, recipeId);
+  const trashed = await trashRecipe(user.id, recipeId);
+  if (trashed) {
+    await logActivity({
+      userId: user.id,
+      action: "RECIPE_TRASHED",
+      targetType: "recipe",
+      targetId: recipeId,
+      targetLabel: recipe?.title ?? null,
+    });
+  }
 
   revalidatePath("/");
   revalidatePath("/trash");
@@ -124,8 +163,17 @@ export async function restoreRecipeAction(formData: FormData): Promise<void> {
   const recipeId = formData.get("id");
   if (typeof recipeId !== "string" || recipeId === "") return;
 
+  const recipe = await getRecipe(user.id, recipeId);
   const restored = await restoreRecipe(user.id, recipeId);
   if (!restored) redirect("/trash");
+
+  await logActivity({
+    userId: user.id,
+    action: "RECIPE_RESTORED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: recipe?.title ?? null,
+  });
 
   revalidatePath("/");
   revalidatePath("/trash");
@@ -140,7 +188,17 @@ export async function purgeRecipeAction(formData: FormData): Promise<void> {
   const recipeId = formData.get("id");
   if (typeof recipeId !== "string" || recipeId === "") return;
 
-  await purgeRecipe(user.id, recipeId);
+  const recipe = await getRecipe(user.id, recipeId);
+  const purged = await purgeRecipe(user.id, recipeId);
+  if (purged) {
+    await logActivity({
+      userId: user.id,
+      action: "RECIPE_PURGED",
+      targetType: "recipe",
+      targetId: recipeId,
+      targetLabel: recipe?.title ?? null,
+    });
+  }
 
   revalidatePath("/");
   revalidatePath("/trash");
@@ -172,6 +230,19 @@ export async function addCookingAttemptAction(
     }
     throw error;
   }
+
+  const recipe = await getRecipe(user.id, recipeId);
+  await logActivity({
+    userId: user.id,
+    action: "RECIPE_COOKED",
+    targetType: "recipe",
+    targetId: recipeId,
+    targetLabel: recipe?.title ?? null,
+    metadata: {
+      outcome: parsed.data.outcome,
+      rating: parsed.data.rating === "" ? null : Number(parsed.data.rating),
+    },
+  });
 
   revalidatePath("/");
   revalidatePath(`/recipes/${recipeId}`);

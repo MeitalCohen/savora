@@ -134,6 +134,45 @@ describe("parseCookingAttemptFormData", () => {
   });
 });
 
+describe("parseRecipeFormData categories", () => {
+  it("keeps an existing category id", () => {
+    const result = parseRecipeFormData(recipeForm({ categoryId: "cat-1" }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.data.categoryId).toBe("cat-1");
+    expect(result.data.newCategoryName).toBe("");
+  });
+
+  it("treats the new-category option as a name, not an id", () => {
+    const result = parseRecipeFormData(
+      recipeForm({ categoryId: "__new__", newCategoryName: "  עוגות  " }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.data.categoryId).toBe("");
+    expect(result.data.newCategoryName).toBe("עוגות");
+  });
+
+  it("requires a name when the new-category option is chosen", () => {
+    const result = parseRecipeFormData(
+      recipeForm({ categoryId: "__new__", newCategoryName: "   " }),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toBe(he.categories.nameRequired);
+  });
+
+  it("leaves the category empty when the field is omitted", () => {
+    const result = parseRecipeFormData(recipeForm());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.categoryId).toBe("");
+    expect(result.data.newCategoryName).toBe("");
+  });
+});
+
 describe("parseLibraryQuery", () => {
   it("applies defaults and falls back on junk values", () => {
     expect(parseLibraryQuery({})).toEqual({
@@ -141,19 +180,54 @@ describe("parseLibraryQuery", () => {
       outcome: "all",
       sort: "newest",
       favorites: false,
+      category: "all",
+      page: 1,
+      pageSize: 24,
     });
     expect(parseLibraryQuery({ outcome: "bogus", sort: "bogus" })).toEqual({
       q: "",
       outcome: "all",
       sort: "newest",
       favorites: false,
+      category: "all",
+      page: 1,
+      pageSize: 24,
     });
     expect(parseLibraryQuery({ q: ["עוגה", "בר"], outcome: ["successful"] })).toEqual({
       q: "עוגה",
       outcome: "successful",
       sort: "newest",
       favorites: false,
+      category: "all",
+      page: 1,
+      pageSize: 24,
     });
+  });
+
+  it("reads the page and page size from the query string", () => {
+    expect(parseLibraryQuery({ page: "3", pageSize: "42" })).toMatchObject({
+      page: 3,
+      pageSize: 42,
+    });
+    expect(parseLibraryQuery({ pageSize: "12" }).pageSize).toBe(12);
+    expect(parseLibraryQuery({ pageSize: "60" }).pageSize).toBe(60);
+    expect(parseLibraryQuery({ page: "0" }).page).toBe(1);
+    expect(parseLibraryQuery({ page: "-2" }).page).toBe(1);
+    expect(parseLibraryQuery({ page: "abc" }).page).toBe(1);
+    expect(parseLibraryQuery({ pageSize: "999" }).pageSize).toBe(24);
+    expect(parseLibraryQuery({ pageSize: "abc" }).pageSize).toBe(24);
+    expect(parseLibraryQuery({ page: ["2", "3"], pageSize: ["42", "12"] })).toMatchObject({
+      page: 2,
+      pageSize: 42,
+    });
+  });
+
+  it("reads the category filter from the query string", () => {
+    expect(parseLibraryQuery({}).category).toBe("all");
+    expect(parseLibraryQuery({ category: "none" }).category).toBe("none");
+    expect(parseLibraryQuery({ category: "cat-1" }).category).toBe("cat-1");
+    expect(parseLibraryQuery({ category: "   " }).category).toBe("all");
+    expect(parseLibraryQuery({ category: ["cat-2", "cat-3"] }).category).toBe("cat-2");
   });
 
   it("reads the favorites filter from the query string", () => {

@@ -1,15 +1,21 @@
+/* eslint-disable @next/next/no-html-link-for-pages -- the "back to library" link below is a
+   deliberate full-page navigation so it keeps working inside in-app browsers (Telegram/Savari). */
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CookedForm } from "@/components/cooked-form";
 import { ConfirmActionButton, TrashIcon } from "@/components/confirm-action-button";
+import { ExportRecipeDialog } from "@/components/export-recipe-dialog";
 import { FavoriteButton } from "@/components/favorite-button";
 import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
+import { RecipeIngredients } from "@/components/recipe-ingredients";
+import { RecipeSourceTag } from "@/components/recipe-source-tag";
+import { categoryColor } from "@/lib/category-colors";
 import { formatDate, todayDateInput } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import { buildRecipeExportText } from "@/lib/recipe-export";
 import { daysUntilPurge } from "@/lib/trash";
-import { formatIngredientAmount } from "@/lib/quantity";
 import { getCurrentUser, requireUser } from "@/server/auth/current-user";
 import {
   approveRecipeAction,
@@ -18,6 +24,7 @@ import {
   trashRecipeAction,
 } from "@/server/recipes/actions";
 import { getRecipe } from "@/server/recipes/service";
+import { getCurrentShoppingList } from "@/server/shopping-list/service";
 
 type PageProps = { params: Promise<{ id: string }> };
 type DetailSearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -42,10 +49,16 @@ export default async function RecipePage({
   const justRestored = restored === "1";
   const justApproved = approved === "1";
 
-  const recipe = await getRecipe(user.id, id);
+  const [recipe, currentShoppingList] = await Promise.all([
+    getRecipe(user.id, id),
+    getCurrentShoppingList(user.id),
+  ]);
 
   if (!recipe) notFound();
 
+  const isOwner = recipe.ownerId === user.id;
+  const categoryTag = recipe.category ? categoryColor(recipe.category.id) : null;
+  const exportText = buildRecipeExportText(recipe);
   const unapproved = recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW";
 
   const missing: string[] = [];
@@ -95,15 +108,36 @@ export default async function RecipePage({
   return (
     <article className="flex flex-col gap-5">
       <div>
-        <Link href="/" className="text-sm text-muted hover:text-accent">
+        {/* Plain anchor: a recipe opened from a bot link must always be able to return home,
+            including in in-app browsers where the client router can get stuck. */}
+        <a href="/" className="text-sm text-muted hover:text-accent">
           {he.recipe.backToLibrary}
-        </Link>
+        </a>
       </div>
 
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold text-ink sm:text-3xl">{recipe.title}</h1>
+            <RecipeSourceTag recipe={recipe} />
+            {recipe.category ? (
+              <Link
+                href={`/?category=${recipe.category.id}`}
+                className="chip border"
+                style={
+                  categoryTag
+                    ? {
+                        color: categoryTag.color,
+                        backgroundColor: categoryTag.soft,
+                        borderColor: categoryTag.border,
+                      }
+                    : undefined
+                }
+                title={`${he.recipe.categoryLabel}: ${recipe.category.name}`}
+              >
+                {recipe.category.name}
+              </Link>
+            ) : null}
             {recipe.status !== "READY" ? (
               <span className="chip bg-accent-soft text-accent">{he.status[recipe.status]}</span>
             ) : null}
@@ -124,24 +158,47 @@ export default async function RecipePage({
 
         {recipe.deletedAt === null ? (
           <div className="flex flex-wrap items-center gap-2">
-            <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
-            <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
-              {he.recipe.edit}
-            </Link>
-            <ConfirmActionButton
-              action={trashRecipeAction}
-              id={recipe.id}
-              ariaLabel={he.trash.remove}
-              trigger={<TrashIcon className="size-5" />}
-              triggerClassName="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-muted transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
-              dialogTitle={he.trash.moveTitle}
-              dialogBody={he.trash.moveBody(recipe.title)}
-              confirmLabel={he.trash.moveConfirm}
-              cancelLabel={he.trash.cancel}
+            {isOwner ? (
+              <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
+            ) : null}
+            <ExportRecipeDialog
+              recipeId={recipe.id}
+              recipeTitle={recipe.title}
+              content={exportText}
             />
+            {isOwner ? (
+              <>
+                <Link href={`/recipes/${recipe.id}/edit`} className="btn-secondary">
+                  {he.recipe.edit}
+                </Link>
+                <ConfirmActionButton
+                  action={trashRecipeAction}
+                  id={recipe.id}
+                  ariaLabel={he.trash.remove}
+                  trigger={<TrashIcon className="size-5" />}
+                  triggerClassName="inline-flex size-11 items-center justify-center rounded-xl border border-line bg-surface text-muted transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
+                  dialogTitle={he.trash.moveTitle}
+                  dialogBody={he.trash.moveBody(recipe.title)}
+                  confirmLabel={he.trash.moveConfirm}
+                  cancelLabel={he.trash.cancel}
+                />
+              </>
+            ) : null}
           </div>
         ) : null}
       </header>
+
+      {!isOwner ? (
+        <div
+          role="status"
+          className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent"
+        >
+          <p className="font-medium">
+            {he.recipe.sharedBadge} · {recipe.ownerName}
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed">{he.recipe.sharedReadOnly}</p>
+        </div>
+      ) : null}
 
       {justApproved && !unapproved && recipe.deletedAt === null ? (
         <div
@@ -203,7 +260,7 @@ export default async function RecipePage({
         </div>
       ) : null}
 
-      {recipe.deletedAt === null && unapproved ? (
+      {recipe.deletedAt === null && unapproved && isOwner ? (
         <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-accent">
           <p className="font-medium">{he.recipe.draftNoticeTitle}</p>
           <p className="mt-0.5 text-xs leading-relaxed">
@@ -250,29 +307,12 @@ export default async function RecipePage({
         <section className="card flex flex-col gap-3 p-5">
           <h2 className="section-title">{he.recipe.ingredients}</h2>
           {recipe.ingredients.length > 0 ? (
-            <ul className="flex flex-col divide-y divide-line">
-              {recipe.ingredients.map((ingredient) => (
-                <li key={ingredient.id} className="flex flex-wrap items-baseline gap-1.5 py-2 text-sm">
-                  <span className="font-medium text-ink">
-                    {formatIngredientAmount(
-                      ingredient.quantity,
-                      ingredient.originalQuantityText,
-                      ingredient.unit,
-                    )}
-                  </span>
-                  <span className="text-ink">{ingredient.name}</span>
-                  {ingredient.isOptional ? (
-                    <span className="chip bg-paper text-muted">{he.common.optional}</span>
-                  ) : null}
-                  {ingredient.notes ? (
-                    <span className="text-xs text-muted">({ingredient.notes})</span>
-                  ) : null}
-                  {ingredient.confidence === "LOW" ? (
-                    <span className="chip bg-warning-soft text-warning">{he.confidence.LOW}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <RecipeIngredients
+              recipeId={recipe.id}
+              ingredients={recipe.ingredients}
+              hasShoppingList={currentShoppingList !== null}
+              canAddToShoppingList={isOwner && recipe.deletedAt === null}
+            />
           ) : (
             <p className="text-sm text-muted">{he.recipe.noIngredients}</p>
           )}
@@ -330,15 +370,17 @@ export default async function RecipePage({
           <ul className="flex flex-col gap-2">
             {recipe.sources.map((source) => (
               <li key={source.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <a
-                  href={source.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  dir="ltr"
-                  className="max-w-full truncate text-accent underline-offset-2 hover:underline"
-                >
-                  {source.sourceUrl}
-                </a>
+                {source.sourceUrl ? (
+                  <a
+                    href={source.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    dir="ltr"
+                    className="max-w-full truncate text-accent underline-offset-2 hover:underline"
+                  >
+                    {source.sourceUrl}
+                  </a>
+                ) : null}
                 <span className="chip bg-paper text-muted">{he.sourceType[source.sourceType]}</span>
                 <span className="chip bg-paper text-muted">{source.platform}</span>
                 {source.accessStatus !== "SUCCESS" ? (
@@ -354,7 +396,7 @@ export default async function RecipePage({
         )}
       </section>
 
-      {recipe.deletedAt === null ? (
+      {recipe.deletedAt === null && isOwner ? (
         <CookedForm recipeId={recipe.id} today={todayDateInput()} />
       ) : null}
 

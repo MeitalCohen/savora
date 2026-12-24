@@ -56,6 +56,8 @@ export function buildDraftValues(input: {
       difficulty: "",
       notes: "",
       sourceUrl: input.pageUrl,
+      categoryId: "",
+      newCategoryName: "",
       ingredients,
       steps,
     },

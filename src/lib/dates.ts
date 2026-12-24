@@ -16,6 +16,22 @@ export function formatDate(value: Date | string): string {
   return dateFormatter.format(date);
 }
 
+const dateTimeFormatter = new Intl.DateTimeFormat("he-IL", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: TIME_ZONE,
+});
+
+/** Date and time in Asia/Jerusalem, for activity feeds. */
+export function formatDateTime(value: Date | string): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return dateTimeFormatter.format(date);
+}
+
 /** `YYYY-MM-DD` for <input type="date">, in Asia/Jerusalem. */
 export function toDateInputValue(value: Date | string): string {
   const date = typeof value === "string" ? new Date(value) : value;
@@ -55,4 +71,76 @@ export function parseDateInput(value: string | null | undefined): Date | null {
 
 export function todayDateInput(): string {
   return toDateInputValue(new Date());
+}
+
+/** Offset of `instant` relative to UTC, in minutes, at the given instant in Asia/Jerusalem. */
+function timeZoneOffsetMinutes(instant: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: TIME_ZONE,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(instant);
+
+  const values: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.type !== "literal") values[part.type] = Number(part.value);
+  }
+
+  const asUtc = Date.UTC(
+    values.year,
+    values.month - 1,
+    values.day,
+    values.hour,
+    values.minute,
+    values.second,
+  );
+  return Math.round((asUtc - instant.getTime()) / 60_000);
+}
+
+/**
+ * Start of the calendar day (00:00) in Asia/Jerusalem for a `YYYY-MM-DD` input.
+ * Used for inclusive range filters, so "today" means the local day, not a UTC day.
+ */
+export function startOfZonedDay(value: string | null | undefined): Date | null {
+  const base = parseDateInput(value);
+  if (!base) return null;
+
+  const utcMidnight = Date.UTC(
+    base.getUTCFullYear(),
+    base.getUTCMonth(),
+    base.getUTCDate(),
+    0,
+    0,
+    0,
+  );
+
+  // Two passes converge across the DST offset change.
+  let start = new Date(utcMidnight);
+  for (let pass = 0; pass < 2; pass += 1) {
+    start = new Date(utcMidnight - timeZoneOffsetMinutes(start) * 60_000);
+  }
+  return start;
+}
+
+/** Exclusive end of the calendar day in Asia/Jerusalem (00:00 of the next day). */
+export function endOfZonedDay(value: string | null | undefined): Date | null {
+  const base = parseDateInput(value);
+  if (!base) return null;
+
+  const nextDay = new Date(
+    Date.UTC(
+      base.getUTCFullYear(),
+      base.getUTCMonth(),
+      base.getUTCDate() + 1,
+      12,
+      0,
+      0,
+    ),
+  );
+  return startOfZonedDay(toDateInputValue(nextDay));
 }

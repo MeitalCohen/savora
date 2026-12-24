@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ConfirmActionButton, TrashIcon } from "@/components/confirm-action-button";
+import { RecipeSourceTag } from "@/components/recipe-source-tag";
 import { he } from "@/lib/i18n/he";
 import { daysUntilPurge, trashRetentionDays } from "@/lib/trash";
 import { requireUser } from "@/server/auth/current-user";
@@ -48,12 +49,15 @@ export default async function TrashPage() {
                 className="card flex flex-wrap items-center gap-3 p-4"
               >
                 <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/recipes/${recipe.id}`}
-                    className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
-                  >
-                    {recipe.title}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/recipes/${recipe.id}`}
+                      className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                    >
+                      {recipe.title}
+                    </Link>
+                    <RecipeSourceTag recipe={recipe} />
+                  </div>
                   <p className="mt-0.5 text-xs text-muted">
                     {he.trash.remaining(days)}
                     <span aria-hidden="true"> · </span>

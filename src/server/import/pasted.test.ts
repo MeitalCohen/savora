@@ -20,7 +20,7 @@ async function resetDatabase(): Promise<void> {
 
 async function createUser(): Promise<string> {
   const user = await prisma.user.create({
-    data: { username: "meital", displayName: "Meital", passwordHash: "scrypt$test" },
+    data: { username: "meital", email: "meital@example.com", displayName: "Meital", passwordHash: "scrypt$test" },
     select: { id: true },
   });
   return user.id;

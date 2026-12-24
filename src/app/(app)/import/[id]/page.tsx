@@ -6,14 +6,18 @@ import { ImportProgress } from "@/components/import-progress";
 import { ImportStatusChip } from "@/components/import-status-chip";
 import { formatDate } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import { buildReportHref } from "@/lib/report-link";
 import { requireUser } from "@/server/auth/current-user";
-import { retryImportAction } from "@/server/import/actions";
 import { getImportJob } from "@/server/import/service";
 
 type PageProps = { params: Promise<{ id: string }> };
 
 export const metadata: Metadata = { title: he.import.title };
 
+/**
+ * Read-only import job status. Importing a link is initiated by the Telegram bot (or the bot API);
+ * this page exists so links in bot messages and admin activity can show the outcome.
+ */
 export default async function ImportJobPage({ params }: PageProps) {
   const user = await requireUser();
   const { id } = await params;
@@ -27,8 +31,8 @@ export default async function ImportJobPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/import" className="text-muted hover:text-accent">
-          {he.import.backToImport}
+        <Link href="/" className="text-muted hover:text-accent">
+          {he.recipe.backToLibrary}
         </Link>
         <ImportStatusChip status={job.status} />
         <span className="text-xs text-muted">
@@ -60,8 +64,8 @@ export default async function ImportJobPage({ params }: PageProps) {
                 {he.import.openDraft}
               </Link>
             ) : null}
-            <Link href="/import" className="btn-secondary">
-              {he.import.newImport}
+            <Link href="/" className="btn-secondary">
+              {he.recipe.backToLibrary}
             </Link>
           </div>
         </section>
@@ -75,24 +79,33 @@ export default async function ImportJobPage({ params }: PageProps) {
           <p className="text-sm leading-relaxed text-muted">
             {job.errorCode === "CAPTION_UNAVAILABLE"
               ? he.import.captionUnavailableHint
-              : job.status === "BLOCKED"
-                ? he.import.blockedHint
-                : job.errorCode === "NO_STRUCTURED_RECIPE"
-                  ? he.import.noStructuredHint
-                  : he.import.failedHint}
+              : job.errorCode === "RECIPE_NOT_FOUND"
+                ? he.import.recipeNotFoundHint
+                : job.status === "BLOCKED"
+                  ? he.import.blockedHint
+                  : job.errorCode === "NO_STRUCTURED_RECIPE"
+                    ? he.import.noStructuredHint
+                    : he.import.failedHint}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <form action={retryImportAction}>
-              <input type="hidden" name="jobId" value={job.id} />
-              <button type="submit" className="btn-secondary">
-                {he.import.retry}
-              </button>
-            </form>
             <Link href="/recipes/new" className="btn-secondary">
               {he.import.manualFallback}
             </Link>
-            <Link href="/import" className="btn-ghost">
-              {he.import.newImport}
+            <Link
+              href={buildReportHref({
+                source: "IMPORT",
+                category: "BUG",
+                subject: he.contact.importErrorSubject,
+                errorCode: job.errorCode,
+                errorMessage: job.errorMessage,
+                pageUrl: `/import/${job.id}`,
+              })}
+              className="btn-ghost"
+            >
+              {he.contact.reportError}
+            </Link>
+            <Link href="/" className="btn-ghost">
+              {he.recipe.backToLibrary}
             </Link>
           </div>
         </section>

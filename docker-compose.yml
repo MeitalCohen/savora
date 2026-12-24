@@ -1,28 +1,64 @@
 # Home-server deployment (Orange Pi or any small Docker host).
 #
-#   cp .env.example .env      # fill AUTH_SECRET, SEED_*, APP_BASE_URL
+#   cp .env.example .env      # fill AUTH_SECRET, SEED_*, APP_BASE_URL, Telegram/RabbitMQ
 #   docker compose up -d --build
-#   docker compose exec app npx prisma db seed   # first run only: creates the account
+# The app initializes data on first start: it applies migrations and creates the first admin
+# from SEED_* only when the database has no accounts yet. No manual seed step is required.
 #
-# Two processes share one SQLite file in the `recipe-data` volume:
-#   app    - website; also starts imports in-process right after submission
-#   worker - recovery loop for imports interrupted by a restart or crash
+# Three processes share one SQLite file in the `savora-data` volume, plus RabbitMQ for bot events:
+#   app      - website; also starts imports in-process right after submission
+#   worker   - recovery loop for imports interrupted by a restart or crash; retries bot events
+#   bot      - standalone Telegram bot: long polling by default (webhook mode optional; see docs/bot/)
+#   rabbitmq - durable topic exchange `savora.events`; bots subscribe with their own queues
 services:
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: savora-rabbitmq
+    hostname: savora-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-recipe}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-recipe}
+    ports:
+      # Loopback by default. Put the broker behind a firewall or change the bind address only
+      # when a bot on another host must connect to it.
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   app:
     build: .
-    image: recipe-library:local
-    container_name: recipe-library
+    image: savora:local
+    container_name: savora
     restart: unless-stopped
+    # Entrypoint (scripts/start-app.sh): prisma migrate deploy -> seed only if no users ->
+    # next start. To reset the seeded password later: `docker compose exec app npx prisma db seed`.
     ports:
-      - "3000:3000"
+      # Loopback by default: the reverse proxy (Caddy/Cloudflare Tunnel) runs on the same host.
+      # `npm run local -- --lan` sets APP_BIND=0.0.0.0 for direct LAN testing (e.g. from a phone).
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
     env_file:
       - .env
     environment:
       # Always keep the database inside the mounted volume, regardless of .env.
-      DATABASE_URL: file:/data/recipe-library.db
+      DATABASE_URL: file:/data/savora.db
       NODE_ENV: production
+      # Interpolated (shell beats .env) so `npm run local -- --port N` keeps links on host port N.
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
+      # Compose sets the in-network broker host; credentials come from the compose RabbitMQ service.
+      RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-recipe}:${RABBITMQ_DEFAULT_PASS:-recipe}@rabbitmq:5672/"
     volumes:
-      - recipe-data:/data
+      - savora-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -31,23 +67,80 @@ services:
       start_period: 20s
 
   worker:
-    image: recipe-library:local
-    container_name: recipe-library-worker
+    image: savora:local
+    container_name: savora-worker
     restart: unless-stopped
     env_file:
       - .env
     environment:
-      DATABASE_URL: file:/data/recipe-library.db
+      DATABASE_URL: file:/data/savora.db
       NODE_ENV: production
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
       WORKER_POLL_INTERVAL_MS: "2000"
       WORKER_STALE_AFTER_MS: "120000"
+      RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-recipe}:${RABBITMQ_DEFAULT_PASS:-recipe}@rabbitmq:5672/"
     volumes:
-      - recipe-data:/data
+      - savora-data:/data
     # Wait for the app to finish `prisma migrate deploy` before polling the same database.
     depends_on:
       app:
         condition: service_healthy
-    command: ["npx", "tsx", "scripts/worker.ts"]
+      rabbitmq:
+        condition: service_healthy
+    command: ["./node_modules/.bin/tsx", "scripts/worker.ts"]
+    # The image healthcheck targets the web app port; the worker has no HTTP server.
+    healthcheck:
+      disable: true
+
+  # DEVELOPMENT/TESTING ONLY: temporary HTTPS URL for testing on a phone
+  # (Cloudflare Quick Tunnel). Not started by a normal `docker compose up`; enable it explicitly:
+  #   docker compose --profile tunnel up -d cloudflared
+  # The random URL is printed in `docker compose logs cloudflared`.
+  # Do not use Quick Tunnels for production. Production uses Netlify + Supabase (Phase 1 in
+  # docs/ROADMAP_SAVI_SEPARATION.md), or a named Cloudflare Tunnel / Caddy on a server.
+  # Savi never needs a tunnel: it uses Telegram long polling (outbound-only).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: savora-tunnel
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:3000"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  bot:
+    image: savora:local
+    container_name: savora-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: file:/data/savora.db
+      NODE_ENV: production
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
+      BOT_HOST: 0.0.0.0
+      BOT_PORT: "8081"
+      RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-recipe}:${RABBITMQ_DEFAULT_PASS:-recipe}@rabbitmq:5672/"
+    # Polling (the default) needs no inbound port; the health check runs inside the container.
+    # For BOT_TRANSPORT=webhook, publish the port (or route a reverse proxy to it):
+    # ports:
+    #   - "${BOT_PORT:-8081}:8081"
+    volumes:
+      - savora-data:/data
+    # Wait for the app to finish `prisma migrate deploy` before using the shared database.
+    depends_on:
+      app:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    command: ["./node_modules/.bin/tsx", "bot/src/index.ts"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
-  recipe-data:
+  savora-data:
+  rabbitmq-data:

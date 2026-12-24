@@ -9,8 +9,15 @@ import type {
 } from "@/generated/prisma/enums";
 
 import { prisma } from "@/server/db";
+import { ALL_CATEGORIES_FILTER, descendantCategoryIds, UNCATEGORIZED_FILTER } from "@/lib/categories";
 import { parseQuantity } from "@/lib/quantity";
 import { purgeCutoff } from "@/lib/trash";
+import {
+  accessibleCategoryContextForUser,
+  categoryAccessibleForUser,
+  findOrCreateCategoryId,
+  sharedCategoryIdsForUser,
+} from "@/server/categories/service";
 
 import type {
   ConfidenceValue,
@@ -81,11 +88,18 @@ export type OutcomeSummary = {
   lastSuccessfulAt: string | null;
 };
 
+export type RecipeCategoryRef = { id: string; name: string };
+
 export type RecipeSummaryDto = OutcomeSummary & {
   id: string;
   title: string;
+  /** Author of the recipe (may differ from the viewer for recipes in a shared folder). */
+  ownerId: string;
+  ownerName: string;
   /** Starred for quick access. */
   isFavorite: boolean;
+  /** User-defined folder the recipe is filed in, or null when uncategorized. */
+  category: RecipeCategoryRef | null;
   description: string | null;
   status: RecipeStatus;
   difficulty: Difficulty | null;
@@ -116,7 +130,10 @@ export type RecipeDetailDto = RecipeSummaryDto & {
 const listSelect = {
   id: true,
   title: true,
+  ownerId: true,
+  owner: { select: { displayName: true } },
   isFavorite: true,
+  category: { select: { id: true, name: true } },
   description: true,
   status: true,
   difficulty: true,
@@ -137,6 +154,8 @@ const listSelect = {
 } satisfies Prisma.RecipeSelect;
 
 const detailInclude = {
+  owner: { select: { displayName: true } },
+  category: { select: { id: true, name: true } },
   ingredients: { orderBy: { position: "asc" } },
   steps: { orderBy: { position: "asc" } },
   sources: { orderBy: { retrievedAt: "desc" } },
@@ -193,24 +212,51 @@ export function matchesOutcomeFilter(
   }
 }
 
+/**
+ * The library shows the viewer's own recipes plus every recipe filed in a folder they can access
+ * (their own folders and folders shared with them). Selecting a folder includes its accessible
+ * nested subfolders, so a parent folder behaves like "everything in here".
+ */
 export async function listRecipes(ownerId: string, query: LibraryQuery): Promise<RecipeSummaryDto[]> {
   const search = query.q.trim();
+  const access = await accessibleCategoryContextForUser(ownerId);
+
+  const conditions: Prisma.RecipeWhereInput[] = [
+    { deletedAt: null, status: { not: "ARCHIVED" } },
+    access.ids.size > 0
+      ? { OR: [{ ownerId }, { categoryId: { in: [...access.ids] } }] }
+      : { ownerId },
+  ];
+
+  if (query.category === UNCATEGORIZED_FILTER) {
+    conditions.push({ categoryId: null });
+  } else if (query.category !== ALL_CATEGORIES_FILTER) {
+    if (access.ids.has(query.category)) {
+      const allowed = [...descendantCategoryIds(access.rows, query.category)].filter((id) =>
+        access.ids.has(id),
+      );
+      conditions.push({ categoryId: { in: allowed } });
+    } else {
+      // A folder the viewer cannot access: show nothing rather than leaking another user's data.
+      conditions.push({ categoryId: { in: [] } });
+    }
+  }
+
+  if (search) {
+    conditions.push({
+      OR: [
+        { title: { contains: search } },
+        { ingredients: { some: { name: { contains: search } } } },
+        { category: { name: { contains: search } } },
+      ],
+    });
+  }
+
+  // Favorites belong to the recipe's owner, so the favorites filter only applies to own recipes.
+  if (query.favorites) conditions.push({ ownerId, isFavorite: true });
 
   const rows = await prisma.recipe.findMany({
-    where: {
-      ownerId,
-      deletedAt: null,
-      status: { not: "ARCHIVED" },
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search } },
-              { ingredients: { some: { name: { contains: search } } } },
-            ],
-          }
-        : {}),
-      ...(query.favorites ? { isFavorite: true } : {}),
-    },
+    where: { AND: conditions },
     select: listSelect,
   });
 
@@ -218,6 +264,38 @@ export async function listRecipes(ownerId: string, query: LibraryQuery): Promise
   const filtered = summaries.filter((recipe) => matchesOutcomeFilter(recipe, query.outcome));
 
   return sortSummaries(filtered, query.sort);
+}
+
+export type RecipeLibraryPage = {
+  items: RecipeSummaryDto[];
+  page: number;
+  pageSize: number;
+  total: number;
+  pageCount: number;
+};
+
+/**
+ * Paginated view of `listRecipes`. Outcome filtering and sorting happen in memory, so the full
+ * filtered list is sliced here; an out-of-range page clamps to the last page instead of 404ing.
+ */
+export async function listRecipesPage(
+  ownerId: string,
+  query: LibraryQuery,
+): Promise<RecipeLibraryPage> {
+  const all = await listRecipes(ownerId, query);
+  const total = all.length;
+  const pageSize = query.pageSize;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, query.page), pageCount);
+  const start = (page - 1) * pageSize;
+
+  return {
+    items: all.slice(start, start + pageSize),
+    page,
+    pageSize,
+    total,
+    pageCount,
+  };
 }
 
 function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]): RecipeSummaryDto[] {
@@ -255,24 +333,125 @@ function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]):
   return sorted;
 }
 
+/**
+ * Case-insensitive title matching for bot commands. Normalizes whitespace so a user typing
+ * "קציצות  בית" still finds "קציצות בית"
+ */
+export function normalizeRecipeTitle(value: string): string {
+  return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Owner-scoped lookup by recipe name. Exact title matches win over partial matches; both exclude
+ * trashed and archived recipes so the bot only offers recipes that are in the library.
+ */
+export async function findRecipesByTitle(
+  ownerId: string,
+  query: string,
+): Promise<RecipeSummaryDto[]> {
+  const normalizedQuery = normalizeRecipeTitle(query);
+  if (normalizedQuery === "") return [];
+
+  const rows = await prisma.recipe.findMany({
+    where: { ownerId, deletedAt: null, status: { not: "ARCHIVED" } },
+    select: listSelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+
+  const summaries = rows.map(toSummary);
+  const exact = summaries.filter(
+    (recipe) => normalizeRecipeTitle(recipe.title) === normalizedQuery,
+  );
+  if (exact.length > 0) return exact;
+
+  return summaries.filter((recipe) =>
+    normalizeRecipeTitle(recipe.title).includes(normalizedQuery),
+  );
+}
+
+/**
+ * Viewer-scoped read: the owner sees any of their recipes (including trashed ones); a shared
+ * user can open live recipes filed in a folder shared with them.
+ */
 export async function getRecipe(ownerId: string, id: string): Promise<RecipeDetailDto | null> {
+  const sharedIds = await sharedCategoryIdsForUser(ownerId);
   const row = await prisma.recipe.findFirst({
-    where: { id, ownerId },
+    where: {
+      id,
+      OR: [
+        { ownerId },
+        ...(sharedIds.size > 0
+          ? [
+              {
+                deletedAt: null,
+                status: { not: "ARCHIVED" as const },
+                categoryId: { in: [...sharedIds] },
+              },
+            ]
+          : []),
+      ],
+    },
     include: detailInclude,
   });
 
   return row ? toDetail(row) : null;
 }
 
+/**
+ * Bot API lookup: recipe by id without an owner, excluding the trash. A disabled owner's recipe
+ * is hidden as well, so the shared bot token cannot keep reading an account an admin revoked.
+ */
+export async function getPublicRecipeById(
+  id: string,
+): Promise<{ ownerId: string; recipe: RecipeDetailDto } | null> {
+  const row = await prisma.recipe.findFirst({
+    where: { id, deletedAt: null, owner: { disabledAt: null } },
+    include: detailInclude,
+  });
+
+  return row ? { ownerId: row.ownerId, recipe: toDetail(row) } : null;
+}
+
+/** True when a recipe belongs to the owner and is not in the trash. */
+export async function recipeExistsForOwner(ownerId: string, id: string): Promise<boolean> {
+  const recipe = await prisma.recipe.findFirst({
+    where: { id, ownerId, deletedAt: null },
+    select: { id: true },
+  });
+  return recipe !== null;
+}
+
 export async function countRecipes(ownerId: string): Promise<number> {
   return prisma.recipe.count({ where: { ownerId, deletedAt: null, status: { not: "ARCHIVED" } } });
 }
 
-export async function createRecipe(ownerId: string, values: RecipeFormValues): Promise<string> {
+export type RecipeChoiceDto = { id: string; title: string; categoryId: string | null };
+
+/** Lightweight list of live recipes for "add existing recipes to this folder" popups. */
+export async function listRecipeChoices(ownerId: string): Promise<RecipeChoiceDto[]> {
+  const rows = await prisma.recipe.findMany({
+    where: { ownerId, deletedAt: null, status: { not: "ARCHIVED" } },
+    select: { id: true, title: true, categoryId: true },
+  });
+
+  return rows.sort((a, b) => a.title.localeCompare(b.title, "he"));
+}
+
+export async function createRecipe(
+  ownerId: string,
+  values: RecipeFormValues,
+  options: { id?: string } = {},
+): Promise<string> {
+  const categoryId = await resolveCategoryId(ownerId, values);
+
   const recipe = await prisma.recipe.create({
     data: {
+      // Imports pre-allocate the future recipe id as the ImportJob id (the bot API returns that id
+      // before the draft exists); manual/pasted recipes keep the default cuid.
+      ...(options.id ? { id: options.id } : {}),
       ownerId,
       ...toScalars(values),
+      categoryId,
       ingredients: { create: values.ingredients.map(toIngredientRow) },
       steps: { create: values.steps.map(toStepRow) },
       ...(values.sourceUrl ? { sources: { create: [toSourceRow(values.sourceUrl)] } } : {}),
@@ -297,9 +476,10 @@ export async function updateRecipe(
 
   const knownUrls = new Set(existing.sources.map((source) => source.sourceUrl));
   const shouldAddSource = values.sourceUrl !== "" && !knownUrls.has(values.sourceUrl);
+  const categoryId = await resolveCategoryId(ownerId, values);
 
   await prisma.$transaction([
-    prisma.recipe.update({ where: { id }, data: toScalars(values) }),
+    prisma.recipe.update({ where: { id }, data: { ...toScalars(values), categoryId } }),
     prisma.ingredient.deleteMany({ where: { recipeId: id } }),
     prisma.instructionStep.deleteMany({ where: { recipeId: id } }),
     ...(values.ingredients.length > 0
@@ -438,7 +618,10 @@ function toSummary(row: ListRow): RecipeSummaryDto {
   return {
     id: row.id,
     title: row.title,
+    ownerId: row.ownerId,
+    ownerName: row.owner.displayName,
     isFavorite: row.isFavorite,
+    category: row.category ? { id: row.category.id, name: row.category.name } : null,
     description: row.description,
     status: row.status,
     difficulty: row.difficulty,
@@ -461,7 +644,10 @@ function toDetail(row: DetailRow): RecipeDetailDto {
   return {
     id: row.id,
     title: row.title,
+    ownerId: row.ownerId,
+    ownerName: row.owner.displayName,
     isFavorite: row.isFavorite,
+    category: row.category ? { id: row.category.id, name: row.category.name } : null,
     description: row.description,
     language: row.language,
     status: row.status,
@@ -519,6 +705,22 @@ function toDetail(row: DetailRow): RecipeDetailDto {
     })),
     ...summarizeAttempts(row.cookingAttempts),
   };
+}
+
+/**
+ * Turns the form's folder fields into a category id scoped to the owner:
+ * - a typed new folder name creates it (or reuses the owner's folder with that name);
+ * - an existing id is honored only when it really belongs to the owner;
+ * - anything else means "uncategorized" (null), never a dangling foreign key.
+ */
+async function resolveCategoryId(ownerId: string, values: RecipeFormValues): Promise<string | null> {
+  const newName = values.newCategoryName.trim();
+  if (newName !== "") return findOrCreateCategoryId(ownerId, newName);
+
+  const categoryId = values.categoryId.trim();
+  if (categoryId === "") return null;
+
+  return (await categoryAccessibleForUser(ownerId, categoryId)) ? categoryId : null;
 }
 
 type RecipeScalars = {

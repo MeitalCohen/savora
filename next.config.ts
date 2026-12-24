@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep the UI-automation server's compiled output separate from the normal dev/build cache, so
+  // `npm run test:automation` can run while a local dev server is open without clobbering it.
+  distDir: process.env.NEXT_DIST_DIR?.trim() || ".next",
+
   // Cache Components would require every auth/database read to sit behind an explicit
   // Suspense boundary. This app is a single-user, always-dynamic library, so classic
   // dynamic rendering is the simpler and more predictable model. Revisit when the
@@ -24,6 +28,21 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+
+  // The folders page used to live at /categories; keep old links/bookmarks working.
+  async redirects() {
+    return [
+      { source: "/categories", destination: "/folders", permanent: false },
+      { source: "/categories/:path*", destination: "/folders/:path*", permanent: false },
+    ];
+  },
+
+  // OAuth discovery lives at the origin root (RFC 8414 / RFC 9728). The MCP auth handler is
+  // mounted under /api/well-known so the site auth proxy (which excludes /api) does not redirect
+  // metadata requests to the login page.
+  async rewrites() {
+    return [{ source: "/.well-known/:path*", destination: "/api/well-known/:path*" }];
   },
 
   // Cheap hardening for a private personal app. A full CSP is deliberately left out: it
