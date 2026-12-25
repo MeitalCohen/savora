@@ -38,7 +38,7 @@
     "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@prisma/client": "7.10.1",
     "amqplib": "^2.4.4",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "cheerio": "^1.2.0",
     "jose": "^6.3.1",
     "mcp-auth-server": "0.2.1",
