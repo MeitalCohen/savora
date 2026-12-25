@@ -209,10 +209,11 @@ All UI is Hebrew with RTL layout; every user-facing string lives in
 
 Deliberate version notes:
 
-- **Prisma is pinned to 7.10.1.** The `latest` tag pointed at an 8.0 **release candidate**;
-  stable 7.x is the safe choice. Prisma 7 is Rust-free and therefore needs a driver adapter —
-  `better-sqlite3` was chosen because it has prebuilt binaries for macOS arm64 and Linux arm64
-  (the Orange Pi), so no compiler is needed in the image.
+- **Prisma is pinned to 7.10.1.** Prisma 8 is a full rewrite (contract files, `@prisma/orm-*`
+  packages, a new query API, and no `@prisma/client` 8 release yet), not a drop-in upgrade; moving
+  to it is a deliberate future migration. Prisma 7 is Rust-free and therefore needs a driver
+  adapter — `better-sqlite3` was chosen because it has prebuilt binaries for macOS arm64 and Linux
+  arm64 (the Orange Pi), so no compiler is needed in the image.
 - **Cache Components is disabled** (`next.config.ts`). Every page is an always-fresh, per-user
   view; classic dynamic rendering is simpler than wrapping every auth/DB read in Suspense.
   Rationale in [ADR 0001](docs/adr/0001-initial-architecture.md).
