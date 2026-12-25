@@ -1,0 +1,52 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please **do not open a public issue** for a security problem.
+
+Use GitHub's private vulnerability reporting from the repository's **Security** tab
+("Report a vulnerability"), or open a draft advisory at:
+
+https://github.com/MeitalCohen/savora/security/advisories/new
+
+Include the affected area, reproduction steps, impact, and any suggested fix. This is a personal
+project, so an initial response may take a few days; please allow time to investigate before
+disclosing publicly.
+
+## Supported versions
+
+Only the latest commit on `main` receives security fixes.
+
+## Scope
+
+In scope:
+
+- authentication, sessions, password reset, account disabling/deletion, and admin-only actions
+- access-control / ownership boundaries (website, bot API, MCP, folder sharing)
+- the URL import pipeline: SSRF/DNS-rebinding protections, redirect handling, and parser resource use
+- bot API and MCP authentication (shared token, OAuth 2.1, personal tokens)
+- accidental secret exposure in the repository or its history
+
+Out of scope:
+
+- issues that require a compromised device, browser, or hosting account
+- social engineering
+- vulnerability reports about test fixtures or documentation placeholders
+- dependency advisories without a practical exploit path in this application
+
+## Automated scanning
+
+- **Code scanning:** CodeQL for JavaScript/TypeScript on pushes, pull requests, and a weekly schedule
+  ([workflow](.github/workflows/codeql.yml)).
+- **Dependency review:** blocks pull requests that introduce high/critical vulnerable dependencies
+  ([workflow](.github/workflows/dependency-review.yml)).
+- **Dependency updates/alerts:** Dependabot for npm, GitHub Actions, and Docker
+  ([config](.github/dependabot.yml)).
+- **Secret scanning / push protection:** enabled in the repository's Code security settings.
+  Never commit `.env`; use `.env.example` placeholders, and rotate any secret that is ever exposed.
+
+## Handling secrets
+
+The app reads secrets only from `.env` (git-ignored). `.env.example` contains placeholders that are
+rejected at runtime. If a real credential is ever committed, treat it as compromised: rotate it,
+then remove it from history if needed.

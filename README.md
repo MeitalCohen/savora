@@ -842,6 +842,14 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   broker/management ports on the LAN (or firewalled), and use `amqps://`/TLS for a remote broker.
   Bot events are authenticated by broker credentials/vhost; the site does not sign individual
   messages. The bot HTTP API uses one shared `BOT_API_TOKEN`, not per-bot credentials.
+- **Automated security scanning:** GitHub Actions runs CodeQL code scanning
+  ([`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)), dependency review on pull
+  requests ([`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml)),
+  and Dependabot for npm, GitHub Actions, and Docker ([`.github/dependabot.yml`](.github/dependabot.yml)).
+  Enable Secret scanning + push protection, Dependabot alerts/security updates, and private
+  vulnerability reporting in Settings → Code security and analysis. Report vulnerabilities privately
+  per [SECURITY.md](SECURITY.md). The repository and its history contain no committed secrets; the
+  only `.env`-like file is the placeholder [`.env.example`](.env.example).
 
 ## Known limitations
 
@@ -880,11 +888,13 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 - No photos, tags, or duplicate detection yet; organization is by folders, favorites, and search.
 - The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
   `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
-- `npm audit` reports advisories in Cheerio's HTML-parsing transitives (`parse5`, `domutils`,
-  `htmlparser2`, `css-select`/`css-what`) that run on imported pages, plus Prisma CLI-only ones
-  (`effect`, `mysql2`). Cheerio 1.2.0's ranges have no patched parser as of this audit; imports
-  sit behind the authenticated/bot-linked boundary and fetches are capped at 5 MB. Track upstream
-  releases and consider an isolated parser process or an HTML complexity cap.
+- `npm audit` currently reports 14 advisories (13 high, 1 moderate, 0 critical). The ones that
+  touch imported pages are Cheerio's HTML-parsing transitives (`parse5`, `domutils`,
+  `htmlparser2`, `css-select`/`css-what`, `cheerio-select`); Cheerio 1.2.0 has no patched parser as
+  of this audit. The rest are the Prisma packages (`@prisma/client`, `prisma`) and their
+  CLI/config chain (`effect`, `mysql2`), which is not used at runtime. Imports sit behind the
+  authenticated/bot-linked boundary and fetches are capped at 5 MB. Track upstream releases and
+  consider an isolated parser process or an HTML complexity cap.
 - Bot API limits: one shared token (no per-bot identity/JWT yet), events are published only for
   `BOT` imports, and there is no site UI for RabbitMQ subscribers or event history. All data
   endpoints are owner-scoped by `userId` (`GET /api/bots/recipes/:id` is no longer global).
