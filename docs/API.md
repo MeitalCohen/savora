@@ -176,8 +176,8 @@ MCP_USER_ID="<site user id>"                  # required with MCP_TOKEN
   Muse (MCP)**; personal tokens are stored hashed, identify their owner, and can be revoked
   individually. `MCP_TOKEN` + `MCP_USER_ID` are an optional single-user fallback and are inactive
   unless both are real values. OAuth requires `MCP_OAUTH_SIGNING_KEY` and a public
-  `APP_BASE_URL`; the library creates its own `mcp_oauth_*` SQLite tables on first use (no Prisma
-  migration). See [docs/mcp.md](mcp.md) for generation and Muse specifics.
+  `APP_BASE_URL`; its `mcp_oauth_*` tables are part of the committed Postgres migrations. See
+  [docs/mcp.md](mcp.md) for generation and Muse specifics.
 - The token is a single shared server-to-server secret: there is no per-bot identity, scope, or
   revocation yet. Treat it as full access to every user's data on the instance.
 - `userId` is trusted once the bearer token is accepted; the token is the authorization boundary.

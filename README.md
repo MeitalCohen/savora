@@ -198,22 +198,23 @@ All UI is Hebrew with RTL layout; every user-facing string lives in
 | UI | React | 19.3.1 |
 | Language | TypeScript (strict) | 5.9 |
 | Styling | Tailwind CSS v4 | 4.3.3 |
-| Data access | Prisma + `@prisma/adapter-better-sqlite3` | 7.10.1 |
-| Database | SQLite (file, migrations committed) | — |
+| Data access | Prisma + `@prisma/adapter-pg` (`pg`) | 7.10.1 |
+| Database | PostgreSQL 17 (migrations committed) | — |
 | Validation | Zod at every external boundary | 4.6 |
 | Sessions | `jose` HS256 JWT in an httpOnly cookie | 6.3 |
 | HTML parsing | cheerio (JSON-LD + readable text) | 1.2 |
 | HTTP client | undici (SSRF-pinned DNS lookup) | 8.14 |
 | Telegram bot | standalone process: long polling (`getUpdates`) by default, optional webhook; Bot API over built-in `fetch` | — |
-| Tests | Vitest (unit/integration, real SQLite temp DB) + Playwright (UI automation) | Vitest 5.1 / Playwright 1.66 |
+| Tests | Vitest (unit/integration, real PostgreSQL temp DB) + Playwright (UI automation) | Vitest 5.1 / Playwright 1.66 |
 
 Deliberate version notes:
 
 - **Prisma is pinned to 7.10.1.** Prisma 8 is a full rewrite (contract files, `@prisma/orm-*`
   packages, a new query API, and no `@prisma/client` 8 release yet), not a drop-in upgrade; moving
   to it is a deliberate future migration. Prisma 7 is Rust-free and therefore needs a driver
-  adapter — `better-sqlite3` was chosen because it has prebuilt binaries for macOS arm64 and Linux
-  arm64 (the Orange Pi), so no compiler is needed in the image.
+  adapter — `@prisma/adapter-pg` (node-postgres) is used against PostgreSQL everywhere: Docker
+  Compose runs Postgres 17 locally/self-hosted, and Supabase provides managed Postgres for the
+  Netlify deployment.
 - **Cache Components is disabled** (`next.config.ts`). Every page is an always-fresh, per-user
   view; classic dynamic rendering is simpler than wrapping every auth/DB read in Suspense.
   Rationale in [ADR 0001](docs/adr/0001-initial-architecture.md).
@@ -228,14 +229,19 @@ Prerequisites: Node.js ≥ 24.12 (developed on 24.16) and npm.
 
 ```bash
 cp .env.example .env
-# 1. set AUTH_SECRET    -> openssl rand -base64 32
-# 2. set SEED_USERNAME / SEED_EMAIL / SEED_PASSWORD / SEED_DISPLAY_NAME
+# 1. set POSTGRES_PASSWORD (URL-safe), AUTH_SECRET, SEED_USERNAME / SEED_EMAIL / SEED_PASSWORD
+# 2. set DATABASE_URL if you use a local Postgres on a different port/user
 
-npm install          # also runs `prisma generate`
-npm run db:migrate   # creates prisma/dev.db and applies the migration
-npm run db:seed      # creates your account (idempotent; re-run to reset the password)
-npm run dev          # http://localhost:3000
+npm install                  # also runs `prisma generate` + the dependency patch
+docker compose up -d postgres
+npm run db:deploy            # applies the committed Postgres migrations
+npm run db:seed              # creates your account (idempotent; re-run to reset the password)
+npm run dev                  # http://localhost:3000
 ```
+
+Tests need the same local Postgres running: `npm test` creates/drops a disposable `savora_test`
+database. For the free **Netlify + Supabase** deployment, follow
+[docs/NETLIFY_SUPABASE.md](docs/NETLIFY_SUPABASE.md).
 
 Sign in with the seeded username/password.
 
@@ -246,16 +252,17 @@ npm run local        # 1) run in testing mode (Cloudflare tunnel + phone-ready U
 npm run local:stop   # 2) stop everything (stack + tunnel, data volume preserved)
 ```
 
-Builds and starts the full **Docker Compose** stack (app, import worker, Savi Telegram bot, and
-RabbitMQ) using the persistent `savora-data` volume, then starts the **Cloudflare Quick Tunnel**
-(`cloudflared` Compose profile), reads the temporary `https://<random>.trycloudflare.com` URL from
-its logs, and points `APP_BASE_URL` for app/worker/bot at that URL. This is the default **testing
-mode**: it works from a phone on any network, and bot links use the public URL. The stack then
-waits for the website and bot to become healthy and prints every URL. Quick Tunnel URLs are random
-and temporary per `cloudflared` container — testing only, never production. Because the data lives
-in the `savora-data` volume, Telegram chat links, recipes, and imports survive restarts. The
-website is published on `APP_PORT` from `.env` (3010 in this project; otherwise 3000). Running the
-command twice is safe: it detects the running stack and reuses the tunnel URL.
+Builds and starts the full **Docker Compose** stack (Postgres, app, import worker, Savi Telegram
+bot, and RabbitMQ) using the persistent `postgres-data` volume, then starts the **Cloudflare Quick
+Tunnel** (`cloudflared` Compose profile), reads the temporary
+`https://<random>.trycloudflare.com` URL from its logs, and points `APP_BASE_URL` for app/worker/bot
+at that URL. This is the default **testing mode**: it works from a phone on any network, and bot
+links use the public URL. The stack then waits for the website and bot to become healthy and prints
+every URL. Quick Tunnel URLs are random and temporary per `cloudflared` container — testing only,
+never production. Because the data lives in the `postgres-data` volume, Telegram chat links,
+recipes, and imports survive restarts. The website is published on `APP_PORT` from `.env` (3010 in
+this project; otherwise 3000). Running the command twice is safe: it detects the running stack and
+reuses the tunnel URL.
 
 ```bash
 npm run local -- --no-tunnel          # compose only, no Cloudflare (localhost / .env URL)
@@ -277,9 +284,10 @@ npm run local -- --restart            # stop, then start again
 `http://<this machine's LAN IP>:APP_PORT` directly. With testing mode on, `APP_BASE_URL` (and bot
 links) stay on the public tunnel URL; add `--no-tunnel` to make the LAN URL the base URL instead.
 
-Native mode uses `prisma/dev.db`, applies pending migrations there, and is the hot-reload option
-for day-to-day code changes. It stops the Compose stack first so only one bot polls Telegram. It
-does not manage `cloudflared`; use Compose testing mode for tunnel access.
+Native mode uses the Postgres database in `DATABASE_URL`, applies pending migrations there, and is
+the hot-reload option for day-to-day code changes. Start a local Postgres first (`docker compose up
+-d postgres`); native mode stops the Compose app stack (leaving Postgres running) so only one bot
+polls Telegram. It does not manage `cloudflared`; use Compose testing mode for tunnel access.
 
 In the DSH web chat there are two matching commands:
 
@@ -292,20 +300,23 @@ In the DSH web chat there are two matching commands:
 
 | Script | What it does |
 | --- | --- |
-| `npm run local` | Run in testing mode: Docker Compose stack (app + worker + bot + RabbitMQ) + Cloudflare Quick Tunnel, health-checked (see above) |
+| `npm run local` | Run in testing mode: Docker Compose stack (Postgres + app + worker + bot + RabbitMQ) + Cloudflare Quick Tunnel, health-checked (see above) |
 | `npm run local:stop` | Stop the stack and tunnel (data volume preserved) |
+| `npm run build:netlify` | Netlify build: Netlify env preflight, apply Postgres migrations, seed if empty, then `next build` |
+| `npm run deploy:check:netlify` | Validate Netlify + Supabase environment variables |
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` / `npm start` | Production build / serve |
 | `npm run typecheck` | `next typegen` (route types) then `tsc --noEmit` |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript rules) |
-| `npm test` | Vitest: unit + integration against a throwaway SQLite DB |
+| `npm test` | Vitest: unit + integration against a throwaway PostgreSQL DB (requires local Postgres or `TEST_DATABASE_URL`) |
 | `npm run test:automation` | Playwright UI automation against an isolated disposable DB (Chrome; see `tests/automation/README.md`) |
 | `npm run test:automation:headed` | Same UI automation with a visible browser |
 | `npm run deploy:prepare` | Build the self-contained `deploy/` folder (app + bot + worker + Docker files + deployment docs, no tests) |
-| `npm run deploy:check` | Preflight-check the production `.env` before deploying (placeholders, secrets, bot/RabbitMQ config) |
+| `npm run deploy:check` | Preflight-check the production `.env` before deploying (placeholders, secrets, Postgres/bot/RabbitMQ config) |
 | `npm run db:migrate` | Create/apply a dev migration |
 | `npm run db:deploy` | Apply committed migrations (used in Docker) |
 | `npm run db:seed` | Create/update the personal account |
+| `npm run db:seed:if-empty` | First-run seed: only creates the admin when the database is empty |
 | `npm run db:reset` | Drop and rebuild the dev database |
 | `npm run db:studio` | Prisma Studio |
 | `npm run worker` | Import worker: reclaims queued/interrupted jobs |
@@ -383,6 +394,8 @@ scripts/
   prepare-deploy.mjs       # builds the self-contained deploy/ folder
   preflight-deploy.mjs     # production env preflight checks
 .dsh/skills/               # DSH chat skills for /run-local and /stop-local
+netlify.toml               # Netlify build (migrations + seed + next build) and Next.js plugin
+docker-compose.worker.yml  # worker + Savi only (for Netlify + Supabase deployments)
 deploy/                    # generated by `npm run deploy:prepare` (git-ignored: app + bot + worker + Docker files)
 ```
 
@@ -449,9 +462,9 @@ Rules encoded in the schema and services:
   subscriber list.
 - Imports allocate the future recipe id as the `ImportJob.id` (`recipe.id = job.id`), which is what
   lets the bot API return a real recipe id before extraction finishes.
-- Enums (`RecipeStatus`, `CookingOutcome`, `AccessStatus`, …) are real Prisma enums; SQLite
-  stores them as text and Prisma validates them at the client boundary. `platform` stays a free
-  string so new adapters do not need a migration.
+- Enums (`RecipeStatus`, `CookingOutcome`, `AccessStatus`, …) are real Prisma enums; PostgreSQL
+  stores them as enum types and Prisma validates them at the client boundary. `platform` stays a
+  free string so new adapters do not need a migration.
 
 ## Importing a recipe from a URL
 
@@ -639,7 +652,7 @@ ingredient-line parsing, JSON-LD extraction (including malformed markup), readab
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
 (Hebrew and English fixtures), and the fetcher's redirect/size/timeout/content-type behavior via an
 injected `fetch`. Integration tests run real
-Prisma queries against a **fresh temporary SQLite database** migrated with the committed
+Prisma queries against a **fresh temporary PostgreSQL database** migrated with the committed
 migrations, and cover:
 
 - create/read/update/delete with provenance and ordering,
@@ -725,19 +738,25 @@ npm run test:automation
 ```
 
 Playwright drives a real Chrome session against an isolated server with a fresh disposable
-database (it never touches `prisma/dev.db` or the Docker volume). The conversation-import spec
+Postgres database (it never touches the development database). The conversation-import spec
 pastes the locally saved ChatGPT share fixture, checks that the review UI shows **two** recipes
 with the follow-up questions as proposals and the sauce variants as versions, saves both
 candidates, and verifies both recipes appear in the library with no browser errors. See
 [`tests/automation/README.md`](tests/automation/README.md).
 
-## Deployment (home server / Orange Pi)
+## Deployment (Netlify + Supabase, or self-hosted Docker)
 
-Step-by-step testing, Docker deployment, HTTPS, Savi setup, and verification checklist:
-**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+Two supported paths:
 
-Build the self-contained deployment folder from the source checkout, then copy only that folder to
-the host:
+- **Netlify + Supabase (free-friendly):** website, MCP server, and OAuth on Netlify; PostgreSQL on
+  Supabase; the import worker and Savi Telegram bot on a small always-on Docker host
+  (`docker-compose.worker.yml`). Step-by-step: **[docs/NETLIFY_SUPABASE.md](docs/NETLIFY_SUPABASE.md)**.
+- **Self-hosted Docker (Oracle Always Free ARM / home server / Orange Pi):** the full Compose stack
+  with PostgreSQL, app, worker, Savi, and RabbitMQ. Step-by-step:
+  **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
+For self-hosted Docker, build the self-contained deployment folder from the source checkout, then
+copy only that folder to the host:
 
 ```bash
 npm run deploy:prepare
@@ -747,7 +766,7 @@ rsync -a deploy/ user@your-host:~/savora/
 On the host, from that folder:
 
 ```bash
-cp .env.example .env                  # then set AUTH_SECRET, SEED_*, APP_BASE_URL, Telegram/RabbitMQ
+cp .env.example .env                  # set AUTH_SECRET, SEED_*, APP_BASE_URL, POSTGRES_*, Telegram/RabbitMQ
 chmod 600 .env                        # secrets stay readable only by the owner
 docker compose build
 docker compose run --rm --no-deps app node scripts/preflight-deploy.mjs   # blocks on placeholders
@@ -759,31 +778,27 @@ and creates the first admin from `SEED_*` only when the database has no accounts
 step is needed, and restarts/rebuilds never reset an existing password. To reset the seeded admin
 password later, run `docker compose exec app npx prisma db seed` explicitly.
 
-`deploy/` includes the Savora website, Savi bot, import worker, RabbitMQ Compose config, Prisma
-migrations/seed, the container start/preflight scripts, the Docker files, and the deployment-facing
-docs (`docs/DEPLOYMENT.md`, `docs/bot/*`). Tests, ADRs/design docs, caches, local databases, and
-`.env` are not included. It is generated and git-ignored; edit the repository and rerun
-`npm run deploy:prepare`.
+`deploy/` includes the Savora website, Savi bot, import worker, PostgreSQL/RabbitMQ Compose config,
+Prisma migrations/seed, the container start/preflight scripts, the Docker files, and the
+deployment-facing docs. Tests, ADRs/design docs, caches, local database dumps, and `.env` are not
+included. It is generated and git-ignored; edit the repository and rerun `npm run deploy:prepare`.
 
 Automated deployment and backups:
 
 - [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) deploys to a persistent Docker host
-  after CI passes on `main` (or manually). It backs up SQLite, builds, runs the production preflight,
-  restarts the stack, and waits for `/api/health`. It skips cleanly until the `DEPLOY_*` secrets are
-  configured; setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#6-continuous-deployment-github-actions).
-- [`scripts/backup-db.sh`](scripts/backup-db.sh) takes a consistent online SQLite backup and keeps
-  the newest snapshots in `backups/`.
-- The recommended free starting point is an **Oracle Cloud Always Free ARM VM** (or any home
-  server/Orange Pi) running this Docker stack with Caddy or a named Cloudflare Tunnel.
-  Netlify + Supabase remains a larger migration (Phase 1 of the separation roadmap).
+  after CI passes on `main` (or manually). It backs up PostgreSQL, builds, runs the production
+  preflight, restarts the stack, and waits for `/api/health`. It skips cleanly until the `DEPLOY_*`
+  secrets are configured; setup is in
+  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#6-continuous-deployment-github-actions).
+- Netlify builds/deploys the website/MCP from Git; the build command applies migrations, seeds if
+  empty, and builds Next.js (see `netlify.toml`).
+- [`scripts/backup-db.sh`](scripts/backup-db.sh) takes a consistent PostgreSQL backup (`pg_dump`)
+  and keeps the newest snapshots in `backups/`.
+- The Netlify + Supabase path uses a free `*.netlify.app` HTTPS URL and Supabase Postgres; worker +
+  Savi run on an always-on Docker host (`docker-compose.worker.yml`). The optional `cloudflared`
+  Compose profile is **development/testing only**.
 
-> The current image uses SQLite. Deploy this stack to an always-on Docker host (VPS/home server).
-> The optional `cloudflared` Compose profile is for **development/testing only** and is not needed
-> in production. Netlify + Supabase requires Phase 1 of the
-> [separation roadmap](docs/ROADMAP_SAVI_SEPARATION.md); do not deploy this image to Netlify.
-
-- The SQLite file lives in the `savora-data` volume (`/data/savora.db`), so rebuilding
-  the image never touches your data.
+- PostgreSQL lives in the `postgres-data` volume, so rebuilding the image never touches your data.
 - Migrations run automatically on container start (`prisma migrate deploy`).
 - Health: `docker compose ps` shows the container healthy via `/api/health`.
 - If the site is reachable from outside the LAN, put it behind HTTPS (Caddy, Tailscale, or a
@@ -802,22 +817,15 @@ Automated deployment and backups:
 ### Backup and restore
 
 ```bash
-./scripts/backup-db.sh        # backups/savora-<UTC timestamp>.db, keeps the newest 14
+./scripts/backup-db.sh        # backups/savora-<UTC timestamp>.dump, keeps the newest 14
 ```
 
-The script uses SQLite's online backup API, so it is safe while the stack is running. Copy the
-file off the host (for example with `rclone` to Cloudflare R2 or another free object store) and
-test a restore periodically.
-
-Manual alternative while the app is running:
-
-```bash
-docker compose exec app node -e "const db=require('better-sqlite3')('/data/savora.db'); db.backup('/tmp/backup.db').then(()=>console.log('ok'))"
-docker compose cp app:/tmp/backup.db ./savora-$(date +%F).db
-```
-
-Restore by stopping the stack, replacing the file inside the volume, and starting again.
-For the local (non-Docker) database, copy `prisma/dev.db` while the dev server is stopped.
+The script runs `pg_dump` inside the Compose Postgres service, so it is safe while the stack is
+running. Copy the file off the host (for example with `rclone` to Cloudflare R2 or another free
+object store) and test a restore periodically. Restore with `pg_restore` after stopping
+app/worker/bot (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#5-backup-and-upgrade)). For
+Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
+([docs/NETLIFY_SUPABASE.md](docs/NETLIFY_SUPABASE.md)).
 
 ## Security notes
 
@@ -915,6 +923,9 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   sign-ins until the 15-minute window expires. Put per-IP limits at the reverse proxy for
   internet-facing deployments.
 - No photos, tags, or duplicate detection yet; organization is by folders, favorites, and search.
+- Netlify/serverless deployments cannot run the Savi long-polling bot or the import recovery
+  worker; keep `docker-compose.worker.yml` on an always-on host for reliable imports. Login/OAuth
+  rate limits are in-memory per instance, and free Supabase projects can pause when idle.
 - The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
   `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
 - Dependency advisories are handled with npm `overrides` plus one `patch-package` patch:

@@ -52,6 +52,9 @@ Out of scope:
 
 ## Handling secrets
 
-The app reads secrets only from `.env` (git-ignored). `.env.example` contains placeholders that are
-rejected at runtime. If a real credential is ever committed, treat it as compromised: rotate it,
-then remove it from history if needed.
+The app reads secrets only from server-side environment variables (`.env` for Docker/local,
+Netlify environment variables for the hosted app, the worker host's `.env`). `.env.example`
+contains placeholders that are rejected at runtime. Database connection strings (`DATABASE_URL`,
+`DIRECT_URL`, including Supabase URLs) are secrets: keep them server-side, never in `NEXT_PUBLIC_*`
+or the repository. If a real credential is ever committed, treat it as compromised: rotate it, then
+remove it from history if needed.

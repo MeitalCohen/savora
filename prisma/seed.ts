@@ -12,7 +12,7 @@
  */
 import "dotenv/config";
 
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../src/generated/prisma/client";
 import { hashPassword } from "../src/server/auth/password";
@@ -23,10 +23,12 @@ async function main() {
   const onlyIfEmpty =
     process.argv.includes("--if-empty") || process.env.SEED_IF_EMPTY === "1";
 
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is not set.");
+  const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error("DATABASE_URL (or DIRECT_URL) is not set.");
 
-  const prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: databaseUrl }) });
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: databaseUrl }),
+  });
 
   try {
     if (onlyIfEmpty) {

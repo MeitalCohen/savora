@@ -14,8 +14,8 @@
 #   npm run local -- --restart    # stop, then start again
 #   npm run local -- --port 3005  # use another website port
 #
-# Default (Docker Compose) uses the persistent `savora-data` volume (/data/savora.db), which is
-# where the Telegram bot links and imported recipes live. Native mode uses prisma/dev.db.
+# Default (Docker Compose) uses the persistent `postgres-data` volume, which is where the Telegram
+# bot links and imported recipes live. Native mode uses the Postgres database in DATABASE_URL.
 #
 # Testing mode starts the `cloudflared` Compose profile, reads the temporary
 # https://<random>.trycloudflare.com URL from its logs, and re-points APP_BASE_URL for app/worker/bot
@@ -43,15 +43,15 @@ usage() {
   cat <<'EOF'
 Usage: npm run local [-- options]
 
-Default (Docker Compose testing mode): builds and starts app + worker + bot + RabbitMQ, starts a
-Cloudflare Quick Tunnel (cloudflared), points APP_BASE_URL and the bot at the temporary public
-URL, waits for health, and prints all URLs. Data lives in the `savora-data` Docker volume, so
-Telegram links and recipes persist across runs.
+Default (Docker Compose testing mode): builds and starts Postgres + app + worker + bot + RabbitMQ,
+starts a Cloudflare Quick Tunnel (cloudflared), points APP_BASE_URL and the bot at the temporary
+public URL, waits for health, and prints all URLs. Data lives in the `postgres-data` Docker volume,
+so Telegram links and recipes persist across runs.
 
 Options:
   --testing      Testing mode (default): start Cloudflare Quick Tunnel and use its public URL
   --no-tunnel    Do not start Cloudflare; use the localhost/LAN url from .env
-  --native       Use native Node processes (next dev + worker + bot) with prisma/dev.db (no tunnel)
+  --native       Use native Node processes (next dev + worker + bot) against DATABASE_URL (no tunnel)
   --lan          Bind the website on 0.0.0.0 for direct phone access on the same Wi-Fi;
                  combine with --no-tunnel to make the LAN IP the APP_BASE_URL instead of the tunnel
   --no-bot       Do not start the Telegram bot
@@ -67,7 +67,7 @@ Environment overrides:
   APP_PORT, APP_BASE_URL, PORT (native), BOT_PORT (native)
 
 Stop: Ctrl+C (native) or `npm run local -- --stop` from another terminal.
-NOTE: `--stop` stops containers but never deletes the `savora-data` volume.
+NOTE: `--stop` stops containers but never deletes the `postgres-data` volume.
 EOF
 }
 
@@ -130,12 +130,14 @@ ENV_APP_BASE_URL="$(env_value APP_BASE_URL)"
 ENV_BOT_PORT="$(env_value BOT_PORT)"
 ENV_RABBITMQ_PORT="$(env_value RABBITMQ_PORT)"
 ENV_RABBITMQ_MANAGEMENT_PORT="$(env_value RABBITMQ_MANAGEMENT_PORT)"
+ENV_POSTGRES_PORT="$(env_value POSTGRES_PORT)"
 
 APP_PORT="${APP_PORT:-${ENV_APP_PORT:-3000}}"
 APP_BASE_URL="${APP_BASE_URL:-$ENV_APP_BASE_URL}"
 BOT_PORT="${BOT_PORT:-${ENV_BOT_PORT:-8081}}"
 RABBITMQ_PORT="${RABBITMQ_PORT:-${ENV_RABBITMQ_PORT:-5672}}"
 RABBITMQ_MANAGEMENT_PORT="${RABBITMQ_MANAGEMENT_PORT:-${ENV_RABBITMQ_MANAGEMENT_PORT:-15672}}"
+POSTGRES_PORT="${POSTGRES_PORT:-${ENV_POSTGRES_PORT:-5432}}"
 
 # Native mode defaults to the same host port as Compose so links and the bot stay consistent.
 PORT="${PORT:-$APP_PORT}"
@@ -195,7 +197,7 @@ if [ "$BACKEND" = "native" ]; then
 fi
 
 # Values passed to the processes. Compose interpolation also picks these up (shell wins over .env).
-export APP_PORT APP_BASE_URL
+export APP_PORT APP_BASE_URL POSTGRES_PORT
 if [ "$BACKEND" = "native" ]; then
   export PORT BOT_PORT
 fi
@@ -328,7 +330,8 @@ compose_app_base_url() {
 }
 
 stop_compose() {
-  # Stop containers only: never use `down -v`; the savora-data volume holds the user's data.
+  # Stop application containers only: never use `down -v`; the postgres-data volume holds the
+  # user's data. Postgres is left running so native mode can keep using it.
   if compose_available; then
     if [ -n "$(docker compose ps --status running -q 2>/dev/null || true)" ] || compose_tunnel_running; then
       echo "[local] stopping Docker Compose services (volume is preserved)..."
@@ -338,12 +341,12 @@ stop_compose() {
 }
 
 compose_db_has_users() {
-  docker compose exec -T app node --input-type=module -e '
-import Database from "better-sqlite3";
-const db = new Database("/data/savora.db", { readonly: true });
-const row = db.prepare("select count(*) as c from User").get();
-process.exit(row.c > 0 ? 0 : 1);
-' >/dev/null 2>&1
+  local count
+  count="$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM \"User\""' 2>/dev/null | tr -d '[:space:]' || true)"
+  case "$count" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$count" -gt 0 ]
 }
 
 print_ready() {
@@ -352,7 +355,7 @@ print_ready() {
   echo "[local]    website:    $APP_BASE_URL"
   echo "[local]    login:      $APP_BASE_URL/login"
   if [ "$MODE_BACKEND" = "compose" ]; then
-    echo "[local]    mode:       Docker Compose stack (data volume: savora-data)"
+    echo "[local]    mode:       Docker Compose stack (Postgres volume: postgres-data)"
     if [ "$TESTING" = 1 ]; then
       echo "[local]    tunnel:     $APP_BASE_URL (Cloudflare Quick Tunnel — temporary, testing only)"
       echo "[local]    direct:     $DIRECT_URL"
@@ -371,7 +374,7 @@ print_ready() {
     fi
     echo "[local]    stop:       npm run local:stop"
   else
-    echo "[local]    mode:       native Node processes (data: prisma/dev.db)"
+    echo "[local]    mode:       native Node processes (Postgres via DATABASE_URL)"
     if [ "$START_BOT" = 1 ]; then
       echo "[local]    bot health: http://127.0.0.1:$BOT_PORT/healthz"
     fi
@@ -392,6 +395,9 @@ if [ "$MODE" = "stop" ] || [ "$MODE" = "restart" ]; then
   stop_native
   stop_compose
   if [ "$MODE" = "stop" ]; then
+    if compose_available; then
+      docker compose stop postgres >/dev/null 2>&1 || true
+    fi
     echo "[local] stopped."
     exit 0
   fi
@@ -483,6 +489,10 @@ if [ "$BACKEND" = "compose" ]; then
     fi
     if port_in_use "$RABBITMQ_MANAGEMENT_PORT"; then
       echo "[local] RabbitMQ management port $RABBITMQ_MANAGEMENT_PORT is already in use. Set RABBITMQ_MANAGEMENT_PORT in .env." >&2
+      exit 1
+    fi
+    if port_in_use "$POSTGRES_PORT"; then
+      echo "[local] Postgres port $POSTGRES_PORT is already in use. Set POSTGRES_PORT in .env or stop the other Postgres server." >&2
       exit 1
     fi
 
@@ -590,7 +600,8 @@ if [ "$BACKEND" = "compose" ]; then
 fi
 
 # -----------------------------------------------------------------------------------
-# Native mode (--native): hot-reload dev server + worker + bot using prisma/dev.db
+# Native mode (--native): hot-reload dev server + worker + bot against DATABASE_URL
+# (start a local Postgres first, e.g. `docker compose up -d postgres`).
 # -----------------------------------------------------------------------------------
 if [ -f "$PID_FILE" ] && any_pid_alive; then
   echo "[local] already running (native, pid file: ${PID_FILE#$ROOT/})."
@@ -631,19 +642,15 @@ if [ "$START_BOT" = 1 ] && port_in_use "$BOT_PORT"; then
   exit 1
 fi
 
-if [ ! -f prisma/dev.db ]; then
-  echo "[local] creating the local database..."
-  ./node_modules/.bin/prisma migrate deploy
-  echo "[local] seeding the first account..."
-  ./node_modules/.bin/tsx prisma/seed.ts
-else
-  echo "[local] applying pending migrations..."
-  ./node_modules/.bin/prisma migrate deploy
-fi
+echo "[local] applying pending migrations..."
+./node_modules/.bin/prisma migrate deploy
 
 if [ "$DO_SEED" = 1 ]; then
   echo "[local] re-running the seed..."
   ./node_modules/.bin/tsx prisma/seed.ts
+else
+  echo "[local] ensuring the first account exists..."
+  ./node_modules/.bin/tsx prisma/seed.ts --if-empty
 fi
 
 PIDS=()

@@ -1,7 +1,9 @@
 # Savi ↔ Savora separation roadmap
 
-**Status:** planning. The simple, working integration is the default until Phase 3 is explicitly
-enabled.
+**Status:** Phase 1 is implemented (PostgreSQL everywhere, Netlify + Supabase config, and a
+worker/Savi-only Docker Compose file). Phases 2–5 are still planning; the simple shared-database
+integration remains the default until Phase 3 is explicitly enabled. See
+[NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) for the deployment steps.
 
 **Goal:** move Savora to **Netlify + Supabase Postgres**, run Savi as its own always-on service, and
 later remove Savi's direct access to Savora's database without changing behaviour for the user.
@@ -71,15 +73,18 @@ External bots → Savora /api/bots/* (per-bot credential) → events over Rabbit
 
 ## Phase 1 — First working deployment (simple, still shared DB)
 
+**Status: implemented.** The items below (Postgres provider/adapter/migrations, Supabase connection
+config, Netlify build config, the worker/Savi-only Compose host, and optional RabbitMQ) are in the
+repository. The optional SQLite → Postgres data migration is the remaining piece if old local data
+must be preserved.
+
 Goal: **make it work** with minimum architectural change.
 
-1. **Move the database to Supabase Postgres**
-   - Change Prisma `datasource.provider` from `sqlite` to `postgresql`.
-   - Replace `@prisma/adapter-better-sqlite3` with `@prisma/adapter-pg` (plus `pg`).
-   - Replace the SQLite migration history with a Postgres baseline; migrate existing data
-     separately if it must be preserved.
-   - Remove `file:`/`/data/*.db` assumptions from `DATABASE_URL`, Docker, backup docs, and tests.
-   - Encode the existing “never invent data” and ownership constraints in the same Prisma models.
+1. **Move the database to Supabase Postgres** — done
+   - Prisma `datasource.provider` is `postgresql`; `@prisma/adapter-pg` + `pg` are used.
+   - The baseline migration and indexes are Postgres; OAuth tables are in the committed migrations.
+   - SQLite assumptions were removed from `DATABASE_URL`, Docker, backups, tests, and docs.
+   - The “never invent data” and ownership constraints remain in the same Prisma models.
 
 2. **Connection configuration**
    - Netlify functions use Supabase's **transaction pooler** URL.
@@ -114,9 +119,8 @@ Goal: **make it work** with minimum architectural change.
    - Data survives a Netlify redeploy.
    - No local file path is required in production.
 
-**Rollback:** keep the SQLite dev setup until the Postgres deployment is verified; take a
-consistent database export before the switch. This phase is a hosting change, not a bot-API
-cutover.
+**Rollback:** keep a consistent backup of the previous deployment database before switching; the
+Postgres migration is a hosting change, not a bot-API cutover.
 
 ---
 
@@ -273,9 +277,8 @@ the shared token as the final credential model.
 - A Savi API client and `SAVI_INTEGRATION=api` code path.
 - A Savi event consumer or polling reconciler over HTTP.
 - A Savi-side durable chat/job store that does not use Savora's database.
-- Supabase Postgres migration of the Prisma schema and SQLite migration history.
-- Netlify deployment configuration and worker hosting configuration.
 - Any Savora→Savi webhook subscription/delivery implementation.
+- A SQLite → Postgres data migration script for existing local data.
 
 ---
 

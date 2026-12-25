@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   // library gets public, cacheable pages.
   cacheComponents: false,
 
+  // pg and the Prisma runtime are Node packages with dynamic imports/optional native bits; keep
+  // them external so Next.js and the Netlify Functions bundler load them from node_modules.
+  serverExternalPackages: ["@prisma/client", "pg"],
+
   // Next 16 blocks dev-only resources (HMR, client chunks) from origins other than the one the
   // dev server advertises. Without this, opening `http://127.0.0.1:3000` or the LAN address from
   // a phone loads the HTML but never hydrates — the page looks dead. Development only.

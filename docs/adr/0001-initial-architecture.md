@@ -5,6 +5,11 @@
 - **Scope:** Phase 0–2 (project skeleton, recipe domain, website MVP)
 - **Brief:** [`docs/PROJECT_BRIEF_SAVORA.md`](../PROJECT_BRIEF_SAVORA.md)
 
+> **Update (2026-12-26):** the project migrated from SQLite to **PostgreSQL everywhere** and added
+> the Netlify + Supabase deployment. Decisions below that mention SQLite, `better-sqlite3`, or the
+> single-host SQLite volume are historical; see [NETLIFY_SUPABASE.md](../NETLIFY_SUPABASE.md) and
+> [ROADMAP_SAVI_SEPARATION.md](../ROADMAP_SAVI_SEPARATION.md).
+
 ## Context
 
 Savora is a single-user, Hebrew-first recipe library with three axes that must stay independent: input

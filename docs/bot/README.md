@@ -280,9 +280,9 @@ New tables (see `prisma/schema.prisma`, migration `20261216142855_add_bot_channe
 migration. `ImportJob.inputChannel` is `TELEGRAM` for this channel; the bot maps future channel names
 to `OTHER` until the enum is extended.
 
-Note that several processes share one SQLite file: the Next.js app, the import worker, and the bot.
-The existing atomic-claim pattern and tiny sequential writes still apply. The bot should run as a
-**single replica** — the `SENDING` recovery assumes one process.
+Note that several processes share one PostgreSQL database: the Next.js app, the import worker, and
+the bot. The existing atomic-claim pattern and tiny sequential writes still apply. The bot should
+run as a **single replica** — the `SENDING` recovery assumes one process.
 
 ## Code map
 

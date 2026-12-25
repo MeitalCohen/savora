@@ -9,8 +9,8 @@ For the design, message behaviour, and group/account rules, see [README.md](READ
 ## What you need
 
 1. A Telegram bot created with **@BotFather**.
-2. The app's database (`DATABASE_URL`, or the Docker `savora-data` volume), shared by the app,
-   worker, and bot.
+2. The app's PostgreSQL database (`DATABASE_URL`: local Compose Postgres, Supabase, etc.), shared
+   by the app, worker, and bot.
 3. Nothing public for polling. Only if you later switch to webhook mode will you need a public HTTPS
    URL.
 4. For group chats: the bot's **privacy mode disabled** in BotFather so it receives ordinary recipe
@@ -108,10 +108,12 @@ In polling mode the HTTP server serves only `/healthz`; there is no `/webhook` r
 
 ### Docker Compose (home server)
 
-The `bot` service is already in `docker-compose.yml` and uses the same image and SQLite volume as
-`app` and `worker`. For a single-folder server deployment, `npm run deploy:prepare` produces a
+The `bot` service is already in `docker-compose.yml` and uses the same image and Postgres database
+as `app` and `worker`. For a single-folder server deployment, `npm run deploy:prepare` produces a
 self-contained `deploy/` folder (website + Savi + worker + Compose files); run the commands below
-from that folder:
+from that folder. If the website runs on Netlify + Supabase, use
+`docker-compose.worker.yml` on an always-on host instead (see
+[NETLIFY_SUPABASE.md](../NETLIFY_SUPABASE.md)):
 
 ```bash
 docker compose up -d --build
@@ -293,9 +295,9 @@ curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq 
 
 - Run **one** bot process per bot token/database. Two pollers conflict; the startup
   `SENDING → PENDING` recovery also assumes a single process.
-- The bot shares the SQLite file with the app and worker. The `savora-data` Docker volume must be
-  mounted for the `bot` service (it is).
-- Back up by copying the SQLite volume as described in the main [README](../../README.md#backup-and-restore).
+- The bot shares the PostgreSQL database with the app and worker.
+- Back up the database as described in the main [README](../../README.md#backup-and-restore) or
+  [NETLIFY_SUPABASE.md](../NETLIFY_SUPABASE.md).
 - In polling mode the bot makes outbound requests to `api.telegram.org`; it needs no inbound port.
   Its HTTP server serves only `/healthz` and can stay private.
 - Rotating `TELEGRAM_BOT_TOKEN` requires updating `.env` and restarting the bot. Rotating

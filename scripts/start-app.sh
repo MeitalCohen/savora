@@ -1,7 +1,7 @@
 #!/bin/sh
 # Container entrypoint for the Savora app service.
 #
-#   1. Apply committed Prisma migrations to the shared SQLite volume.
+#   1. Apply committed Prisma migrations to the shared Postgres database.
 #   2. Create the first admin from SEED_* ONLY when the database has no accounts yet, so
 #      restarts and rebuilds never reset an existing password or sign sessions out.
 #   3. Start the Next.js production server.

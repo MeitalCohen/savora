@@ -25,12 +25,14 @@ mkdirSync(outDir, { recursive: true });
 const rootFiles = [
   "Dockerfile",
   "docker-compose.yml",
+  "docker-compose.worker.yml",
   ".dockerignore",
   ".env.example",
   "package.json",
   "package-lock.json",
   "tsconfig.json",
   "next.config.ts",
+  "netlify.toml",
   "prisma7.config.ts",
 ];
 
@@ -62,7 +64,7 @@ function copyDir(relativeDir, keep = () => true) {
   });
 }
 
-// Runtime assets and Prisma schema/migrations/seed. Local SQLite files never ship.
+// Runtime assets and Prisma schema/migrations/seed. Local database files never ship.
 copyDir("patches");
 copyDir("public");
 copyDir("prisma", (relativePath) => !/\.db(?:-journal|-wal|-shm)?$/.test(relativePath));
@@ -107,12 +109,13 @@ repository and regenerate this folder.
 
 This folder is self-contained for Docker Compose:
 
+- \`postgres\` — PostgreSQL 17 database for app, worker, and bot
 - \`app\` — Savora website and API (applies migrations, initializes the first admin only when
   the database is empty, then serves)
 - \`worker\` — import recovery and cleanup loop (\`scripts/worker.ts\`)
 - \`bot\` — Savi Telegram bot (\`bot/src/index.ts\`)
 - \`rabbitmq\` — event broker for bot import events
-- \`savora-data\` volume — shared SQLite database for app, worker, and bot
+- \`postgres-data\` volume — the application database
 
 Tests, ADRs, design docs, local databases, and \`.env\` files are intentionally not included.
 The deployment guide and bot docs are included under \`docs/\`.
@@ -123,7 +126,7 @@ The deployment guide and bot docs are included under \`docs/\`.
 cp .env.example .env
 chmod 600 .env
 # edit .env: AUTH_SECRET, APP_BASE_URL, SEED_*, TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME,
-#            RABBITMQ_DEFAULT_USER/PASS, BOT_API_TOKEN
+#            POSTGRES_USER/PASSWORD/DB, RABBITMQ_DEFAULT_USER/PASS, BOT_API_TOKEN
 # optional MCP OAuth: MCP_OAUTH_SIGNING_KEY (RSA PEM; per-user MCP tokens work without it)
 # optional single-user MCP fallback: MCP_TOKEN, MCP_USER_ID (per-user MCP tokens live in the app)
 
