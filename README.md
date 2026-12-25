@@ -376,6 +376,7 @@ bot/
     i18n/                  # he/en bot labels and error text
 tests/
   automation/              # Playwright UI specs, support helpers, and the saved ChatGPT share fixture
+patches/                   # patch-package patch adapting cheerio-select to the security overrides
 scripts/
   worker.ts                # import recovery + cleanup loop
   dev-local.sh             # one-command local stack (Compose + tunnel)
@@ -893,13 +894,16 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 - No photos, tags, or duplicate detection yet; organization is by folders, favorites, and search.
 - The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
   `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
-- `npm audit` currently reports 14 advisories (13 high, 1 moderate, 0 critical). The ones that
-  touch imported pages are Cheerio's HTML-parsing transitives (`parse5`, `domutils`,
-  `htmlparser2`, `css-select`/`css-what`, `cheerio-select`); Cheerio 1.2.0 has no patched parser as
-  of this audit. The rest are the Prisma packages (`@prisma/client`, `prisma`) and their
-  CLI/config chain (`effect`, `mysql2`), which is not used at runtime. Imports sit behind the
-  authenticated/bot-linked boundary and fetches are capped at 5 MB. Track upstream releases and
-  consider an isolated parser process or an HTML complexity cap.
+- Dependency advisories are handled with npm `overrides` plus one `patch-package` patch:
+  `css-select` 7, `css-what` 8.1, `domutils` 4.1, `htmlparser2` 12 and `parse5` 8.1 (with its
+  adapters) replace the vulnerable Cheerio transitives, and `effect` 3.22.6 / `mysql2` 3.27.0
+  replace the exact pins inside Prisma's CLI/config chain.
+  [`patches/cheerio-select+2.1.0.patch`](patches/cheerio-select+2.1.0.patch) adapts `cheerio-select`
+  to those newer APIs (`_compileUnsafe`, `domhandler`'s `isTag`). `npm audit` currently reports
+  **0 vulnerabilities**, and `postinstall` applies the patch automatically (`npm install`/`npm ci`).
+  Cheerio 1.2.0 itself still declares the older ranges, so re-check the overrides when Cheerio
+  publishes a release that supports the patched majors. Imports sit behind the authenticated/bot-linked
+  boundary and fetches are capped at 5 MB.
 - Bot API limits: one shared token (no per-bot identity/JWT yet), events are published only for
   `BOT` imports, and there is no site UI for RabbitMQ subscribers or event history. All data
   endpoints are owner-scoped by `userId` (`GET /api/bots/recipes/:id` is no longer global).

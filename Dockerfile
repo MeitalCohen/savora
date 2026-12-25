@@ -7,9 +7,11 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-# `npm ci` runs the postinstall hook (`prisma generate`), which needs the schema to exist.
+# `npm ci` runs the postinstall hook (`prisma generate` + `patch-package`), which needs the
+# schema and the patch files to exist first.
 COPY prisma/schema.prisma ./prisma/schema.prisma
 COPY prisma7.config.ts ./
+COPY patches ./patches
 RUN npm ci
 
 FROM node:24-bookworm-slim AS builder

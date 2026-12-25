@@ -63,6 +63,7 @@ function copyDir(relativeDir, keep = () => true) {
 }
 
 // Runtime assets and Prisma schema/migrations/seed. Local SQLite files never ship.
+copyDir("patches");
 copyDir("public");
 copyDir("prisma", (relativePath) => !/\.db(?:-journal|-wal|-shm)?$/.test(relativePath));
 
