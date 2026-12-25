@@ -62,5 +62,8 @@ next-env.d.ts
 # PIDs of the processes started by `npm run local`
 /.local-dev.pids
 
+# local database backups (created by scripts/backup-db.sh)
+/backups/
+
 # keep the committed template even though env files are ignored
 !.env.example

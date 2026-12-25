@@ -11,6 +11,7 @@ import { registerUser } from "./register";
 import { sanitizeNextPath } from "./redirect";
 import { emailSchema } from "./schema";
 import { createSession, destroySession } from "./session";
+import { isSignupEnabled } from "./signup-policy";
 
 export type LoginState = { error: string | null };
 export type SignupState = { error: string | null };
@@ -49,6 +50,8 @@ export async function signupAction(
   _previousState: SignupState,
   formData: FormData,
 ): Promise<SignupState> {
+  if (!isSignupEnabled()) return { error: he.signup.disabled };
+
   const result = await registerUser({
     email: stringField(formData.get("email")),
     username: stringField(formData.get("username")),

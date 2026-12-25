@@ -142,7 +142,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | Route | Purpose |
 | --- | --- |
 | `/login` | Sign-in (disabled accounts are refused) |
-| `/signup` | Registration (open by default — restrict at the proxy/LAN for a private site) |
+| `/signup` | Registration (open by default; set `SIGNUP_ENABLED=false` for a private site) |
 | `/` | Library: list, search, outcome filter, sort |
 | `/recipes/new` | Create a recipe manually, import from a link, or import from an AI conversation |
 | `/recipes/[id]` | Recipe detail, cooking summary, "I cooked this", history |
@@ -633,7 +633,7 @@ npm test
 GitHub Actions runs `typecheck`, `lint`, and `test` on every push to `main` and on pull requests
 ([workflow](.github/workflows/ci.yml)).
 
-671 Vitest tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
+682 Vitest tests. Unit tests cover quantity parsing (including Hebrew fractions), Hebrew date handling,
 password hashing, session tokens, the login throttle, all Zod boundary schemas, URL/SSRF guards,
 ingredient-line parsing, JSON-LD extraction (including malformed markup), readable-text extraction,
 Facebook URL classification / caption ranking / author extraction, the deterministic caption parser
@@ -765,6 +765,18 @@ docs (`docs/DEPLOYMENT.md`, `docs/bot/*`). Tests, ADRs/design docs, caches, loca
 `.env` are not included. It is generated and git-ignored; edit the repository and rerun
 `npm run deploy:prepare`.
 
+Automated deployment and backups:
+
+- [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) deploys to a persistent Docker host
+  after CI passes on `main` (or manually). It backs up SQLite, builds, runs the production preflight,
+  restarts the stack, and waits for `/api/health`. It skips cleanly until the `DEPLOY_*` secrets are
+  configured; setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#6-continuous-deployment-github-actions).
+- [`scripts/backup-db.sh`](scripts/backup-db.sh) takes a consistent online SQLite backup and keeps
+  the newest snapshots in `backups/`.
+- The recommended free starting point is an **Oracle Cloud Always Free ARM VM** (or any home
+  server/Orange Pi) running this Docker stack with Caddy or a named Cloudflare Tunnel.
+  Netlify + Supabase remains a larger migration (Phase 1 of the separation roadmap).
+
 > The current image uses SQLite. Deploy this stack to an always-on Docker host (VPS/home server).
 > The optional `cloudflared` Compose profile is for **development/testing only** and is not needed
 > in production. Netlify + Supabase requires Phase 1 of the
@@ -790,7 +802,16 @@ docs (`docs/DEPLOYMENT.md`, `docs/bot/*`). Tests, ADRs/design docs, caches, loca
 ### Backup and restore
 
 ```bash
-# consistent SQLite backup while the app is running
+./scripts/backup-db.sh        # backups/savora-<UTC timestamp>.db, keeps the newest 14
+```
+
+The script uses SQLite's online backup API, so it is safe while the stack is running. Copy the
+file off the host (for example with `rclone` to Cloudflare R2 or another free object store) and
+test a restore periodically.
+
+Manual alternative while the app is running:
+
+```bash
 docker compose exec app node -e "const db=require('better-sqlite3')('/data/savora.db'); db.backup('/tmp/backup.db').then(()=>console.log('ok'))"
 docker compose cp app:/tmp/backup.db ./savora-$(date +%F).db
 ```
@@ -817,7 +838,7 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   previously issued session even though the token itself is stateless.
 - Sign-in is by email (format-checked only, no verification mail); sign-up also asks for a
   username. The profile page lets a signed-in user change avatar, username/display name, email
-  and password.
+  and password. Self-service registration can be closed with `SIGNUP_ENABLED=false`.
 - Login throttle: 5 failures per 15 minutes per email plus a 120-failure process-wide budget per
   15 minutes. The attempt is reserved synchronously before scrypt, so a concurrent burst cannot
   pass the check while the first hash is still running, and rotating emails cannot force
@@ -861,10 +882,12 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
 
 - Accounts: the first site admin is created automatically on first start from `SEED_*` (or
   manually with `npm run db:seed`), and additional users can register at `/signup`. Registration
-  is **open** — anyone who can reach the site can create an account — so restrict the site at the
-  reverse proxy or keep it LAN-only if it should stay private. Admins can view, disable/enable,
-  reset passwords, and delete accounts, but cannot grant or revoke admin from the UI. Disabling
-  bumps `sessionVersion`, so re-enabling does not restore sessions issued before the disable.
+  is **open by default** — anyone who can reach the site can create an account. Set
+  `SIGNUP_ENABLED=false` for a personal/private deployment (the login page hides the sign-up link
+  and the server action rejects registrations); the preflight warns while it is left open.
+  Admins can view, disable/enable, reset passwords, and delete accounts, but cannot grant or revoke
+  admin from the UI. Disabling bumps `sessionVersion`, so re-enabling does not restore sessions
+  issued before the disable.
 - Telegram bot: text messages only in private chats, groups, and supergroups (photo captions and
   `text_link` entities are not read; groups need BotFather privacy mode disabled for ordinary
   messages); one bot process per token/database; a rare duplicate result message is possible if the

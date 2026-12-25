@@ -9,6 +9,25 @@ optional RabbitMQ broker all run from one Docker Compose stack on an always-on h
 > Phase 1 of the roadmap (Postgres provider, `@prisma/adapter-pg`, Netlify config, and a worker
 > host). Do not deploy this version to Netlify expecting persistence to work.
 
+## Recommended free-and-safe starting point
+
+The free path that works with this repository **today** is one always-on Docker host:
+
+- **Host:** an **Oracle Cloud Always Free ARM VM** (Ubuntu + Docker) is enough for the app, worker,
+  Savi, RabbitMQ, and SQLite. A home server or Orange Pi works just as well. Free web platforms that
+  provide no persistent disk (or spin down) cannot run this stack as-is.
+- **Database:** SQLite in the `savora-data` volume (`/data/savora.db`). Back it up with
+  [`scripts/backup-db.sh`](../scripts/backup-db.sh) and copy backups off-host; see
+  [Automated backups](#automated-backups). No managed database is required for this path. If you
+  specifically want free managed Postgres (Neon/Supabase), that is the Phase 1 migration work in
+  section 7 and is **not implemented yet**.
+- **HTTPS with a stable URL:** use your own domain with Caddy (Let's Encrypt) or a named Cloudflare
+  Tunnel. A free DuckDNS subdomain is a no-cost fallback; Cloudflare **Quick** Tunnels are
+  testing-only because the URL changes on every restart and breaks Muse OAuth connections.
+  The only likely unavoidable cost is a domain (~$10/year).
+- **Free-tier caveats:** review Oracle's current Always Free idle-reclamation terms, and remember
+  free managed databases often have quotas or pause when idle. SQLite on the VM avoids that.
+
 ## What runs where
 
 | Component | Where | Notes |
@@ -134,6 +153,7 @@ Set at least:
 
 ```dotenv
 APP_BASE_URL="https://your-domain.example"   # public HTTPS URL, no trailing slash
+SIGNUP_ENABLED="false"                        # personal/private site; set true to allow self-service sign-up
 AUTH_SECRET="<openssl rand -base64 32>"
 SEED_USERNAME="admin"
 SEED_EMAIL="admin@example.com"
@@ -173,9 +193,11 @@ Notes:
   `RABBITMQ_URL`.
 - `RABBITMQ_URL` in `.env` is for a host-side broker; Compose overrides it inside containers with
   the `rabbitmq` service hostname.
-- **Self-service sign-up is enabled** at `/signup`: anyone who can reach the site can create an
-  account. If the site is publicly reachable, restrict it at the reverse proxy (or keep it
-  LAN-only / behind a private tunnel) and review accounts at `/admin/users`.
+- **Self-service sign-up** is open by default at `/signup`. Set `SIGNUP_ENABLED="false"` for a
+  personal/private deployment; the login page hides the sign-up link and the server action rejects
+  registrations. If you leave it open, restrict the site at the reverse proxy (or keep it LAN-only
+  and behind a private tunnel) and review accounts at `/admin/users`. The preflight warns while
+  sign-up is open.
 - `npm run deploy:check` (or the container preflight in 2.4) validates this file before you start
   and flags placeholders, missing secrets, and invalid bot/RabbitMQ settings.
 
@@ -309,8 +331,8 @@ docker compose up -d --force-recreate bot
 - [ ] `docker compose run --rm --no-deps app node scripts/preflight-deploy.mjs` reports no errors.
 - [ ] First start created the admin: `docker compose logs app` shows `Seeded user "..."` (and a
       restart logs `skipping first-run seed`).
-- [ ] Sign-up policy is deliberate: `/signup` is open to anyone who can reach the site — restrict it
-      at the reverse proxy / keep the site private if that is not wanted.
+- [ ] Sign-up policy is deliberate: set `SIGNUP_ENABLED=false` for a private site (or restrict it
+      at the reverse proxy if you want registration open to a limited audience).
 - [ ] Website login works over HTTPS.
 - [ ] Manual recipe entry, edit, favorite, trash/restore, and shopping list work.
 - [ ] Website URL import completes and creates a `NEEDS_REVIEW` draft.
@@ -333,6 +355,21 @@ docker compose cp app:/tmp/backup.db ./savora-$(date +%F).db
 Restore by stopping the stack, replacing `/data/savora.db` inside the `savora-data` volume, and
 starting again.
 
+### Automated backups
+
+Add cron entries on the host (adjust the path):
+
+```cron
+0 4 * * * cd /opt/savora && ./scripts/backup-db.sh >> /var/log/savora-backup.log 2>&1
+15 4 * * * rclone copy /opt/savora/backups remote:savora-backups >> /var/log/savora-backup.log 2>&1
+```
+
+`scripts/backup-db.sh` uses SQLite's online backup API, keeps `BACKUP_KEEP` (default 14) snapshots
+in `backups/`, and is also run by every pipeline deploy before containers are replaced. Copy
+backups off-host with `rclone` (for example to Cloudflare R2's free tier) and test a restore
+periodically: stop the stack, put the chosen `.db` back as `/data/savora.db` in the `savora-data`
+volume, then `docker compose up -d`.
+
 Upgrade after pulling new code:
 
 ```bash
@@ -344,9 +381,42 @@ Migrations run automatically on app start, and the first-run seed is skipped bec
 already exist. Run `docker compose exec app npx prisma db seed` only when you intentionally want to
 reset the seeded admin's password or re-create a missing seeded account.
 
-## 6. What is still needed for Netlify + Supabase
+## 6. Continuous deployment (GitHub Actions)
 
-This stack is the **test / first deployment** path. Moving to Netlify + Supabase requires:
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys to the Docker host after
+the `CI` workflow succeeds on `main`, or manually from **Actions → Deploy production → Run
+workflow**. Until the secrets below exist it finishes with a warning and skips; it does not break
+CI.
+
+Prerequisites:
+
+1. The host has `git`, Docker Engine + Compose, `curl`, and a checkout of this repository with a
+   production `.env` (`chmod 600 .env`). Bring the stack up once manually first (sections 2.3–2.4).
+2. A deploy SSH key whose public half is in the host user's `~/.ssh/authorized_keys`, and that user
+   can run Docker (`sudo usermod -aG docker <user>`; then sign out and back in).
+3. Create the GitHub environment **production** under Settings → Environments with required
+   reviewers and deployment branches limited to `main`, then add the repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `DEPLOY_HOST` | host or IP address |
+| `DEPLOY_USER` | SSH user on the host |
+| `DEPLOY_PATH` | absolute path to the repo checkout, e.g. `/home/ubuntu/savora` |
+| `DEPLOY_SSH_KEY` | private key for the deploy user |
+| `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -H <host>` output (verify the fingerprint first) |
+| `DEPLOY_PORT` | optional, defaults to 22 |
+
+Each deploy runs [`scripts/deploy-server.sh`](../scripts/deploy-server.sh) on the host: it fetches
+and checks out the exact passing commit (detached HEAD; untracked `.env` and `backups/` are kept),
+writes a SQLite backup, builds the image, runs `preflight-deploy.mjs`, recreates the stack, and
+waits up to 60 seconds for `/api/health`. A preflight failure stops before the stack is replaced; a
+health failure fails the workflow. For a rollback, dispatch the workflow with the previous commit
+SHA in the optional `deploy_ref` input (or revert the commit and push). Only one deploy runs at a
+time.
+
+## 7. What is still needed for Netlify + Supabase
+
+This stack is the **first deployment** path. Moving to Netlify + Supabase requires:
 
 1. Prisma `postgresql` provider and `@prisma/adapter-pg`.
 2. Supabase connection strings: pooled URL for Netlify Functions and a direct URL for migrations.
@@ -357,3 +427,28 @@ This stack is the **test / first deployment** path. Moving to Netlify + Supabase
 
 Do not point the current SQLite image at Netlify expecting `/data/savora.db` to persist; Netlify
 Functions do not have a durable local disk.
+
+## 8. Attach to Meta Muse in WhatsApp (MCP)
+
+The MCP server runs inside the app at `/api/mcp`; no extra service is needed. Before connecting:
+
+- [ ] `APP_BASE_URL` is the stable public HTTPS origin (no trailing slash).
+- [ ] `MCP_OAUTH_SIGNING_KEY` is a real RSA PKCS8 PEM, not the placeholder (generate it as shown in
+      [docs/mcp.md](mcp.md)). Leave `MCP_OAUTH_REDIRECT_HOSTS` at the Muse default unless you add
+      other clients.
+- [ ] From outside the host, discovery and the auth challenge work:
+      `curl -sS "$APP_BASE_URL/.well-known/oauth-protected-resource"` and
+      `curl -i "$APP_BASE_URL/api/mcp"` (expect `401` with a `WWW-Authenticate` header).
+- [ ] The reverse proxy forwards `/api/mcp`, `/api/mcp-auth/*`, and the root `/.well-known/*`
+      paths, does not redirect them to `/login`, and does not put a browser JS challenge or WAF
+      rule in front of them (Cloudflare Bot Fight Mode can block Meta's servers).
+- [ ] Put per-IP rate limits and request logging at the proxy; the MCP endpoint itself has no
+      separate rate limit.
+- [ ] In Muse or Muse inside WhatsApp, paste the connector prompt from
+      [docs/mcp.md section 1](mcp.md#1-connect-meta-muse-oauth-21-recommended). Choose OAuth 2.1,
+      sign in on the Savora login page (never paste the password into the chat), approve consent,
+      and ask Muse to test the tools.
+- [ ] Set Muse's approval policy to require approval for write/destructive tools. Revoke the
+      connected app from Settings → Muse (MCP) if needed.
+- [ ] Keep the URL stable: changing `APP_BASE_URL` or the signing key requires reconnecting the
+      connector.

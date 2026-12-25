@@ -75,6 +75,7 @@ export const he = {
     usernameTaken: "שם המשתמש הזה כבר תפוס",
     haveAccount: "כבר יש לכם חשבון?",
     loginLink: "כניסה",
+    disabled: "ההרשמה סגורה כרגע. אפשר להתחבר עם חשבון קיים.",
   },
   profile: {
     title: "הפרופיל שלי",

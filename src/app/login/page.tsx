@@ -6,6 +6,7 @@ import { LoginForm } from "@/components/login-form";
 import { he } from "@/lib/i18n/he";
 import { getCurrentUser } from "@/server/auth/current-user";
 import { sanitizeNextPath } from "@/server/auth/redirect";
+import { isSignupEnabled } from "@/server/auth/signup-policy";
 
 export const metadata: Metadata = { title: he.login.title };
 
@@ -20,6 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
 
   const signupHref =
     nextPath === "/" ? "/signup" : `/signup?next=${encodeURIComponent(nextPath)}`;
+  const signupEnabled = isSignupEnabled();
 
   return (
     <div className="flex flex-1 flex-col px-4">
@@ -31,15 +33,17 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
             <p className="mt-1 text-sm text-muted">{he.login.subtitle}</p>
           </div>
           <LoginForm next={nextPath} />
-          <p className="mt-5 text-center text-sm text-muted">
-            {he.login.noAccount}{" "}
-            <Link
-              href={signupHref}
-              className="font-medium text-accent underline-offset-2 hover:underline"
-            >
-              {he.login.signupLink}
-            </Link>
-          </p>
+          {signupEnabled ? (
+            <p className="mt-5 text-center text-sm text-muted">
+              {he.login.noAccount}{" "}
+              <Link
+                href={signupHref}
+                className="font-medium text-accent underline-offset-2 hover:underline"
+              >
+                {he.login.signupLink}
+              </Link>
+            </p>
+          ) : null}
         </div>
       </div>
     </div>

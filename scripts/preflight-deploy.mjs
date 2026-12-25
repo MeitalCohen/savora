@@ -185,6 +185,16 @@ if (appPort !== "") {
   }
 }
 
+const signupEnabled = (value("SIGNUP_ENABLED") || "true").trim().toLowerCase();
+if (["false", "0", "no", "off"].includes(signupEnabled)) {
+  ok("SIGNUP_ENABLED");
+} else {
+  warn(
+    "SIGNUP_ENABLED",
+    "is not disabled; anyone who can reach the site can register at /signup. Set SIGNUP_ENABLED=false for a personal/private deployment.",
+  );
+}
+
 const authSecret = value("AUTH_SECRET");
 if (isPlaceholder(authSecret)) {
   error("AUTH_SECRET", "is missing or still a placeholder. Generate one: openssl rand -base64 32");
