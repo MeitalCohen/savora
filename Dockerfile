@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Debian (glibc) base: better-sqlite3 ships prebuilt binaries here, so no compiler is needed.
+# Debian (glibc) base for the Node 24 runtime.
 FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 RUN apt-get update \
@@ -24,7 +24,7 @@ RUN apt-get update \
 # Every route is dynamic, so the build never queries the database — but Next still loads the
 # route modules, and `src/server/db.ts` deliberately fails fast when DATABASE_URL is missing.
 # A throwaway build-time value keeps that guard intact for the runtime container.
-ENV DATABASE_URL=file:/tmp/next-build.db
+ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/savora_build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate && npm run build

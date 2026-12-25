@@ -59,13 +59,11 @@ async function resetDatabase(): Promise<void> {
 
 async function resetOAuthTables(): Promise<void> {
   const runtime = await getMcpOAuthRuntime();
-  runtime.db.exec(`
-    DELETE FROM mcp_oauth_consents;
-    DELETE FROM mcp_oauth_refresh_tokens;
-    DELETE FROM mcp_oauth_authorization_codes;
-    DELETE FROM mcp_oauth_pending_authorizations;
-    DELETE FROM mcp_oauth_clients;
-  `);
+  await runtime.pool.query("DELETE FROM mcp_oauth_consents");
+  await runtime.pool.query("DELETE FROM mcp_oauth_refresh_tokens");
+  await runtime.pool.query("DELETE FROM mcp_oauth_authorization_codes");
+  await runtime.pool.query("DELETE FROM mcp_oauth_pending_authorizations");
+  await runtime.pool.query("DELETE FROM mcp_oauth_clients");
 }
 
 async function createUser(username = "meital"): Promise<string> {

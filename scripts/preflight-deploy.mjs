@@ -142,6 +142,52 @@ if (missingFiles.length > 0) {
   ok("deployment folder");
 }
 
+// --- Database (PostgreSQL) ----------------------------------------------------
+const databaseUrl = value("DATABASE_URL");
+if (databaseUrl === "" || isPlaceholder(databaseUrl)) {
+  error("DATABASE_URL", "is required (a postgresql:// URL; not the .env.example placeholder).");
+} else if (!/^postgres(?:ql)?:\/\//.test(databaseUrl)) {
+  error("DATABASE_URL", "must be a postgresql:// URL. SQLite/file: URLs are no longer supported.");
+} else {
+  ok("DATABASE_URL");
+}
+
+const directUrl = value("DIRECT_URL");
+if (directUrl !== "") {
+  if (isPlaceholder(directUrl) || !/^postgres(?:ql)?:\/\//.test(directUrl)) {
+    error("DIRECT_URL", "must be a real postgresql:// URL (used by Prisma migrations/seed).");
+  } else {
+    ok("DIRECT_URL");
+  }
+}
+
+const postgresPassword = value("POSTGRES_PASSWORD");
+if (
+  postgresPassword === "" ||
+  isPlaceholder(postgresPassword) ||
+  postgresPassword === "savora"
+) {
+  error(
+    "POSTGRES_PASSWORD",
+    "is missing, the default, or a placeholder. Set a strong URL-safe password (A-Z a-z 0-9 - _ .).",
+  );
+} else if (!/^[A-Za-z0-9._-]+$/.test(postgresPassword)) {
+  error(
+    "POSTGRES_PASSWORD",
+    "must be URL-safe (A-Z a-z 0-9 - _ .) because Compose embeds it in DATABASE_URL.",
+  );
+} else {
+  ok("POSTGRES_PASSWORD");
+}
+
+const postgresPort = value("POSTGRES_PORT");
+if (postgresPort !== "") {
+  const port = Number(postgresPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    error("POSTGRES_PORT", "must be an integer between 1 and 65535.");
+  }
+}
+
 // --- App / auth ---------------------------------------------------------------
 const appBaseUrl = value("APP_BASE_URL");
 if (appBaseUrl === "") {

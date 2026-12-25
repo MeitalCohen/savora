@@ -1,0 +1,45 @@
+# Background services for Netlify + Supabase deployments.
+#
+# The website/MCP runs on Netlify; these processes need an always-on Docker host and connect to
+# the same Supabase Postgres. On the host, clone this repo and create .env with:
+#   DATABASE_URL=<Supabase session/direct URL>   APP_BASE_URL=https://<site>.netlify.app
+#   TELEGRAM_BOT_TOKEN=...  TELEGRAM_BOT_USERNAME=...
+#   RABBITMQ_URL=          (leave empty: no broker is required for Savi/Muse)
+# Then: docker compose -f docker-compose.worker.yml up -d --build
+services:
+  worker:
+    build: .
+    image: savora:local
+    container_name: savora-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
+      WORKER_POLL_INTERVAL_MS: "2000"
+      WORKER_STALE_AFTER_MS: "120000"
+      RABBITMQ_URL: ""
+    command: ["./node_modules/.bin/tsx", "scripts/worker.ts"]
+    healthcheck:
+      disable: true
+
+  bot:
+    image: savora:local
+    container_name: savora-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
+      BOT_HOST: 0.0.0.0
+      BOT_PORT: "8081"
+      RABBITMQ_URL: ""
+    command: ["./node_modules/.bin/tsx", "bot/src/index.ts"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

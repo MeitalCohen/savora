@@ -749,7 +749,7 @@ Unit (pure, no DB/network):
 - Existing `caption-parser.test.ts` and URL/import tests must stay green after markdown-support
   changes.
 
-Integration (real disposable SQLite, same setup as existing tests):
+Integration (real disposable PostgreSQL, same setup as existing tests):
 
 - Create session from paste → processed → candidates/versions persisted.
 - Save selected candidate creates `NEEDS_REVIEW` recipe with correct title/ingredients/steps,

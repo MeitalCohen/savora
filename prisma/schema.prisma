@@ -1,13 +1,12 @@
 // Prisma schema for Savora.
 //
 // Design notes:
-// - Enums are used for closed vocabularies (statuses, outcomes, source types). SQLite stores
-//   them as text and Prisma validates at the client boundary. Domain code never depends on
-//   SQLite-specific behavior, so the datasource can be swapped for Postgres later.
+// - Enums are used for closed vocabularies (statuses, outcomes, source types). Postgres stores
+//   them as enum types and Prisma validates them at the client boundary. Domain code does not
+//   depend on database-specific behavior.
 // - `platform` stays a free string on purpose: source adapters are added over time and must not
 //   require a migration to register a new platform.
-// - JSON payloads (raw extraction output) are stored as text because the initial datasource is
-//   SQLite; they are validated with Zod when read back.
+// - JSON payloads (raw extraction output) are stored as text with Zod validation when read back.
 // - Every recipe-scoped table cascades from Recipe so "delete a recipe and its data" is one call.
 
 generator client {
@@ -16,7 +15,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 /// Owner boundary. Starts with a single personal user, but every recipe references an owner.

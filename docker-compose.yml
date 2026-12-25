@@ -1,16 +1,38 @@
-# Home-server deployment (Orange Pi or any small Docker host).
+# Self-hosted deployment (any always-on Docker host: VPS, home server, Orange Pi, free ARM VM).
 #
-#   cp .env.example .env      # fill AUTH_SECRET, SEED_*, APP_BASE_URL, Telegram/RabbitMQ
+#   cp .env.example .env      # fill AUTH_SECRET, SEED_*, APP_BASE_URL, Postgres/RabbitMQ, Telegram
 #   docker compose up -d --build
 # The app initializes data on first start: it applies migrations and creates the first admin
 # from SEED_* only when the database has no accounts yet. No manual seed step is required.
 #
-# Three processes share one SQLite file in the `savora-data` volume, plus RabbitMQ for bot events:
+# Processes share one Postgres database in the `postgres-data` volume, plus RabbitMQ for bot events:
+#   postgres - the application database
 #   app      - website; also starts imports in-process right after submission
 #   worker   - recovery loop for imports interrupted by a restart or crash; retries bot events
 #   bot      - standalone Telegram bot: long polling by default (webhook mode optional; see docs/bot/)
 #   rabbitmq - durable topic exchange `savora.events`; bots subscribe with their own queues
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: savora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-savora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-savora}
+    ports:
+      # Loopback only for native development/debugging. On a deployed server you can remove this
+      # mapping (or firewall it); the app/worker/bot reach Postgres over the Compose network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-savora} -d ${POSTGRES_DB:-savora}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   rabbitmq:
     image: rabbitmq:4-management-alpine
     container_name: savora-rabbitmq
@@ -47,16 +69,18 @@ services:
     env_file:
       - .env
     environment:
-      # Always keep the database inside the mounted volume, regardless of .env.
-      DATABASE_URL: file:/data/savora.db
+      # Always point at the Compose Postgres service, regardless of the host-side .env URL.
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
+      # Migrations/seed also use the in-network database rather than a host-side DIRECT_URL.
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
       NODE_ENV: production
       # Interpolated (shell beats .env) so `npm run local -- --port N` keeps links on host port N.
       APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
       # Compose sets the in-network broker host; credentials come from the compose RabbitMQ service.
       RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-recipe}:${RABBITMQ_DEFAULT_PASS:-recipe}@rabbitmq:5672/"
-    volumes:
-      - savora-data:/data
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -73,14 +97,14 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: file:/data/savora.db
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
+      # Migrations/seed also use the in-network database rather than a host-side DIRECT_URL.
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
       NODE_ENV: production
       APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
       WORKER_POLL_INTERVAL_MS: "2000"
       WORKER_STALE_AFTER_MS: "120000"
       RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-recipe}:${RABBITMQ_DEFAULT_PASS:-recipe}@rabbitmq:5672/"
-    volumes:
-      - savora-data:/data
     # Wait for the app to finish `prisma migrate deploy` before polling the same database.
     depends_on:
       app:
@@ -96,8 +120,8 @@ services:
   # (Cloudflare Quick Tunnel). Not started by a normal `docker compose up`; enable it explicitly:
   #   docker compose --profile tunnel up -d cloudflared
   # The random URL is printed in `docker compose logs cloudflared`.
-  # Do not use Quick Tunnels for production. Production uses Netlify + Supabase (Phase 1 in
-  # docs/ROADMAP_SAVI_SEPARATION.md), or a named Cloudflare Tunnel / Caddy on a server.
+  # Do not use Quick Tunnels for production. Production uses Netlify + Supabase (see
+  # docs/NETLIFY_SUPABASE.md), a named Cloudflare Tunnel, or Caddy on a server.
   # Savi never needs a tunnel: it uses Telegram long polling (outbound-only).
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -115,7 +139,9 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: file:/data/savora.db
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
+      # Migrations/seed also use the in-network database rather than a host-side DIRECT_URL.
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-savora}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-savora}?schema=public"
       NODE_ENV: production
       APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set in .env}"
       BOT_HOST: 0.0.0.0
@@ -125,8 +151,6 @@ services:
     # For BOT_TRANSPORT=webhook, publish the port (or route a reverse proxy to it):
     # ports:
     #   - "${BOT_PORT:-8081}:8081"
-    volumes:
-      - savora-data:/data
     # Wait for the app to finish `prisma migrate deploy` before using the shared database.
     depends_on:
       app:
@@ -142,5 +166,5 @@ services:
       start_period: 20s
 
 volumes:
-  savora-data:
+  postgres-data:
   rabbitmq-data:

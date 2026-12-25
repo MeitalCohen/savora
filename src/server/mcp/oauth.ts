@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { Pool } from "pg";
 import {
   appSessionUpstream,
   createMcpAuth,
@@ -13,7 +13,7 @@ import {
 } from "mcp-auth-server";
 import { createFetchHandler } from "mcp-auth-server/lib/mcp.auth.fetch";
 import { nodeSsrfGuard } from "mcp-auth-server/lib/mcp.auth.node";
-import { fromBetterSqlite3, sqliteStorage } from "mcp-auth-server/lib/mcp.auth.sqlite";
+import { fromPg, postgresStorage } from "mcp-auth-server/lib/mcp.auth.postgres";
 
 import { he } from "@/lib/i18n/he";
 import { logActivity } from "@/server/activity/service";
@@ -35,16 +35,14 @@ import {
  * ourselves. It runs beside Savora's existing login: the authorization flow reuses our session
  * cookie and `/login` page, and `loadActiveUser` checks the same `User` table. It stores clients,
  * pending authorizations, codes, refresh tokens, and consents in its own `mcp_oauth_*` tables in
- * the existing SQLite database. `McpToken` and the env fallback remain the non-OAuth paths.
+ * the existing Postgres database. `McpToken` and the env fallback remain the non-OAuth paths.
  */
-
-type SqliteDatabase = InstanceType<typeof Database>;
 
 export type McpOAuthRuntime = {
   auth: McpAuthType<AuthenticatedUserType>;
   handle: (request: Request) => Promise<Response | null>;
   storage: IStorage;
-  db: SqliteDatabase;
+  pool: Pool;
   issuer: string;
   resource: string;
   /** The PRM URL the package puts in its 401 challenge. */
@@ -231,14 +229,14 @@ const oauthLogger = {
     console.error("[mcp-oauth]", message, meta ?? {}),
 };
 
-function openOAuthDatabase(): SqliteDatabase {
+function openOAuthPool(): Pool {
   const raw = (process.env.DATABASE_URL ?? "").trim();
   if (raw === "") throw new Error("DATABASE_URL is required for MCP OAuth storage.");
-  const file = raw.startsWith("file:") ? raw.slice("file:".length).split("?")[0] : raw;
-  if (file === "") throw new Error("DATABASE_URL does not contain a SQLite file path.");
-  const db = new Database(file);
-  db.pragma("busy_timeout = 5000");
-  return db;
+  return new Pool({
+    connectionString: raw,
+    // Serverless instances need small pools; keep OAuth storage within a couple of connections.
+    max: Number(process.env.MCP_OAUTH_PG_POOL_MAX ?? 2),
+  });
 }
 
 /** Wraps the package storage so a new consent is also recorded in the admin activity log. */
@@ -307,8 +305,8 @@ async function createMcpOAuthRuntime(): Promise<McpOAuthRuntime> {
   }
 
   const signingKey = signingKeyFromEnv(process.env, MCP_OAUTH_SIGNING_KEY_ENV);
-  const db = openOAuthDatabase();
-  const baseStorage = sqliteStorage(fromBetterSqlite3(db));
+  const pool = openOAuthPool();
+  const baseStorage = postgresStorage(fromPg(pool));
   await baseStorage.migrate();
   const storage = withConsentActivity(baseStorage);
 
@@ -340,7 +338,7 @@ async function createMcpOAuthRuntime(): Promise<McpOAuthRuntime> {
     auth,
     handle,
     storage,
-    db,
+    pool,
     issuer,
     resource,
     prmUrl: `${issuer}/.well-known/oauth-protected-resource`,
@@ -596,20 +594,24 @@ export async function listOAuthConsents(userId: string): Promise<OAuthConsentSum
     return [];
   }
 
-  const rows = runtime.db
-    .prepare(
-      `SELECT c.client_id AS clientId, c.created_at AS createdAt, cl.client_name AS clientName
-       FROM mcp_oauth_consents c
-       LEFT JOIN mcp_oauth_clients cl ON cl.client_id = c.client_id
-       WHERE c.user_id = ?
-       ORDER BY c.created_at DESC`,
-    )
-    .all(userId) as Array<{ clientId: string; createdAt: number; clientName: string | null }>;
+  const result = await runtime.pool.query<{
+    clientId: string;
+    createdAt: string;
+    clientName: string | null;
+  }>(
+    `SELECT c.client_id AS "clientId", c.created_at AS "createdAt", cl.client_name AS "clientName"
+     FROM mcp_oauth_consents c
+     LEFT JOIN mcp_oauth_clients cl ON cl.client_id = c.client_id
+     WHERE c.user_id = $1
+     ORDER BY c.created_at DESC`,
+    [userId],
+  );
 
-  return rows.map((row) => ({
+  return result.rows.map((row) => ({
     clientId: row.clientId,
     clientName: row.clientName ?? clientIdLabel(row.clientId),
-    createdAt: new Date(row.createdAt),
+    // Postgres BIGINT (epoch milliseconds) arrives as a string from node-postgres.
+    createdAt: new Date(Number(row.createdAt)),
   }));
 }
 
@@ -629,19 +631,25 @@ export async function revokeOAuthConsent(
   const clientName = client?.clientName ?? clientIdLabel(clientId);
 
   const now = Date.now();
-  const transaction = runtime.db.transaction(() => {
-    const deleted = runtime.db
-      .prepare(`DELETE FROM mcp_oauth_consents WHERE client_id = ? AND user_id = ?`)
-      .run(clientId, userId);
-    runtime.db
-      .prepare(
-        `UPDATE mcp_oauth_refresh_tokens
-         SET revoked_at = ?
-         WHERE client_id = ? AND user_id = ? AND revoked_at IS NULL`,
-      )
-      .run(now, clientId, userId);
-    return deleted.changes > 0;
-  });
-
-  return { clientName, revoked: transaction() };
+  const dbClient = await runtime.pool.connect();
+  try {
+    await dbClient.query("BEGIN");
+    const deleted = await dbClient.query(
+      `DELETE FROM mcp_oauth_consents WHERE client_id = $1 AND user_id = $2`,
+      [clientId, userId],
+    );
+    await dbClient.query(
+      `UPDATE mcp_oauth_refresh_tokens
+       SET revoked_at = $1
+       WHERE client_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
+      [now, clientId, userId],
+    );
+    await dbClient.query("COMMIT");
+    return { clientName, revoked: (deleted.rowCount ?? 0) > 0 };
+  } catch (error) {
+    await dbClient.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    dbClient.release();
+  }
 }

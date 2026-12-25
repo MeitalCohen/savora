@@ -1,42 +1,46 @@
 # Savora + Savi deployment and testing guide
 
-This guide covers the **first, simple deployment** described in
-[ROADMAP_SAVI_SEPARATION.md](ROADMAP_SAVI_SEPARATION.md): Savora, Savi, the worker, and the
-optional RabbitMQ broker all run from one Docker Compose stack on an always-on host.
+This guide covers the **self-hosted Docker Compose** deployment: PostgreSQL, Savora, Savi, the
+worker, and RabbitMQ all run on one always-on host. For the free-friendly **Netlify + Supabase**
+setup (website/MCP/OAuth on Netlify, Postgres on Supabase), see
+[NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md).
 
-> **Important:** Savora currently uses Prisma + SQLite. It is ready for a Docker host (a small
-> VPS, home server, or Orange Pi). It is **not yet ready for Netlify + Supabase**; that requires
-> Phase 1 of the roadmap (Postgres provider, `@prisma/adapter-pg`, Netlify config, and a worker
-> host). Do not deploy this version to Netlify expecting persistence to work.
+> **Database:** the app now uses **PostgreSQL everywhere** (Prisma + `@prisma/adapter-pg`).
+> Docker Compose includes a `postgres` service; SQLite is no longer supported. Existing SQLite
+> development data is not migrated automatically — start fresh or migrate it separately.
 
-## Recommended free-and-safe starting point
+## Recommended free-safe starting points
 
-The free path that works with this repository **today** is one always-on Docker host:
+Pick one:
 
-- **Host:** an **Oracle Cloud Always Free ARM VM** (Ubuntu + Docker) is enough for the app, worker,
-  Savi, RabbitMQ, and SQLite. A home server or Orange Pi works just as well. Free web platforms that
-  provide no persistent disk (or spin down) cannot run this stack as-is.
-- **Database:** SQLite in the `savora-data` volume (`/data/savora.db`). Back it up with
-  [`scripts/backup-db.sh`](../scripts/backup-db.sh) and copy backups off-host; see
-  [Automated backups](#automated-backups). No managed database is required for this path. If you
-  specifically want free managed Postgres (Neon/Supabase), that is the Phase 1 migration work in
-  section 7 and is **not implemented yet**.
-- **HTTPS with a stable URL:** use your own domain with Caddy (Let's Encrypt) or a named Cloudflare
-  Tunnel. A free DuckDNS subdomain is a no-cost fallback; Cloudflare **Quick** Tunnels are
-  testing-only because the URL changes on every restart and breaks Muse OAuth connections.
-  The only likely unavoidable cost is a domain (~$10/year).
-- **Free-tier caveats:** review Oracle's current Always Free idle-reclamation terms, and remember
-  free managed databases often have quotas or pause when idle. SQLite on the VM avoids that.
+- **Netlify + Supabase:** website, MCP server, and OAuth on Netlify's free HTTPS URL; Postgres on
+  Supabase; worker + Savi bot on a small always-on Docker host. See
+  [NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) and `docker-compose.worker.yml`.
+- **One Docker host:** an **Oracle Cloud Always Free ARM VM**, home server, or Orange Pi runs the
+  full Compose stack (Postgres + app + worker + bot + RabbitMQ). Free web platforms that provide
+  no persistent disk (or spin down) cannot run this stack as-is.
 
-## What runs where
+- **Database:** PostgreSQL 17. Self-hosted Compose keeps it in the `postgres-data` volume; back it
+  up with [`scripts/backup-db.sh`](../scripts/backup-db.sh) and copy backups off-host (see
+  [Automated backups](#automated-backups)). On Supabase, use the managed database's backups plus
+  off-site `pg_dump` copies.
+- **HTTPS with a stable URL:** Netlify provides a free `*.netlify.app` HTTPS URL. On a Docker host,
+  use your own domain with Caddy (Let's Encrypt) or a named Cloudflare Tunnel; a free DuckDNS
+  subdomain is a no-cost fallback. Cloudflare **Quick** Tunnels are testing-only because the URL
+  changes on every restart and breaks Muse OAuth connections.
+- **Free-tier caveats:** review Oracle's Always Free idle-reclamation terms; free managed Postgres
+  services have quotas and can pause when idle.
+
+## What runs where (self-hosted Compose)
 
 | Component | Where | Notes |
 | --- | --- | --- |
+| PostgreSQL | `postgres` container | Database for app, worker, and Savi; loopback port for native dev |
 | Savora website + API | `app` container | Publishes port `3000` on `127.0.0.1` by default |
-| Import worker | `worker` container | Same image and SQLite volume as the app |
+| Import worker | `worker` container | Same image and database as the app |
 | Savi Telegram bot | `bot` container | Long polling by default; no public port needed |
 | RabbitMQ | `rabbitmq` container | Needed only for external-bot events; host ports are loopback-only |
-| SQLite data | `savora-data` Docker volume | Shared by app, worker, and Savi in this phase |
+| PostgreSQL data | `postgres-data` Docker volume | Shared by app, worker, and Savi |
 | Cloudflare Quick Tunnel | optional `cloudflared` container | **Development/testing only**; not started by default; not needed by Savi |
 
 One small always-on host is enough. Good options:
@@ -47,9 +51,10 @@ One small always-on host is enough. Good options:
   Cloudflare Quick Tunnel (`cloudflared tunnel --url http://127.0.0.1:3000`).
 
 > **Only one stack per Docker host.** Compose uses fixed container names (`savora`,
-> `savora-bot`, `savora-worker`, `savora-rabbitmq`). If you already ran the local testing stack
-> (`npm run local`) on this machine, stop it first with `npm run local:stop` (the data volume is
-> preserved); otherwise `docker compose up` fails with a container-name conflict.
+> `savora-postgres`, `savora-bot`, `savora-worker`, `savora-rabbitmq`). If you already ran the
+> local testing stack (`npm run local`) on this machine, stop it first with `npm run local:stop`
+> (the data volume is preserved); otherwise `docker compose up` fails with a container-name
+> conflict.
 
 ## 1. Test locally first (recommended)
 
@@ -58,12 +63,24 @@ From the repository root:
 ```bash
 npm install
 cp .env.example .env
-chmod 600 .env            # contains AUTH_SECRET, the bot token, and the seed password
-# edit .env with your values
-npm run db:migrate
+chmod 600 .env            # contains DB, auth, bot, and seed secrets
+# edit .env: set POSTGRES_PASSWORD (URL-safe), AUTH_SECRET, SEED_* and DATABASE_URL
+docker compose up -d postgres
+npm run db:deploy
 npm run db:seed
 npm run dev               # http://localhost:3000
 ```
+
+Unit/integration tests and the Playwright automation also need a disposable Postgres server:
+
+```bash
+docker compose up -d postgres
+npm test                  # creates/drops a savora_test database on localhost
+npm run test:automation   # creates/drops savora_automation
+```
+
+`TEST_DATABASE_URL` can point at a dedicated test Postgres (CI uses a service container); never
+point it at production.
 
 In two more terminals:
 
@@ -81,6 +98,11 @@ SEED_USERNAME="admin"
 SEED_EMAIL="admin@example.com"
 SEED_DISPLAY_NAME="Savora Admin"
 SEED_PASSWORD="<a password you choose>"
+POSTGRES_USER="savora"
+POSTGRES_PASSWORD="<strong URL-safe password>"
+POSTGRES_DB="savora"
+POSTGRES_PORT="5432"
+DATABASE_URL="postgresql://savora:<same-password>@localhost:5432/savora?schema=public"
 TELEGRAM_BOT_TOKEN="<token from @BotFather>"
 TELEGRAM_BOT_USERNAME="<your bot username without @>"
 BOT_TRANSPORT="polling"
@@ -154,6 +176,11 @@ Set at least:
 ```dotenv
 APP_BASE_URL="https://your-domain.example"   # public HTTPS URL, no trailing slash
 SIGNUP_ENABLED="false"                        # personal/private site; set true to allow self-service sign-up
+POSTGRES_USER="savora"
+POSTGRES_PASSWORD="<strong URL-safe password>"
+POSTGRES_DB="savora"
+POSTGRES_PORT="5432"
+DATABASE_URL="postgresql://savora:<same-password>@localhost:5432/savora?schema=public"
 AUTH_SECRET="<openssl rand -base64 32>"
 SEED_USERNAME="admin"
 SEED_EMAIL="admin@example.com"
@@ -186,11 +213,12 @@ Notes:
   leaves personal tokens working. `MCP_OAUTH_REDIRECT_HOSTS` defaults to the Meta Muse callback
   hosts above. Personal tokens can still be created in **Settings → Muse (MCP)**, and
   `MCP_TOKEN` + `MCP_USER_ID` remain an optional single-user fallback; leave both empty for the
-  normal multi-user setup. OAuth creates its own `mcp_oauth_*` tables in the SQLite database on
-  first use (no new Prisma migration). Setup, the Muse prompt, and troubleshooting are in
-  [docs/mcp.md](mcp.md).
-- Use URL-safe RabbitMQ credentials (`A-Z a-z 0-9 - _ .`), because they are embedded in
-  `RABBITMQ_URL`.
+  normal multi-user setup. The OAuth server's `mcp_oauth_*` tables are part of the committed
+  Postgres migrations. Setup, the Muse prompt, and troubleshooting are in [docs/mcp.md](mcp.md).
+- Use URL-safe Postgres (`POSTGRES_PASSWORD`) and RabbitMQ credentials (`A-Z a-z 0-9 - _ .`),
+  because Compose embeds them in connection URLs.
+- For Netlify + Supabase, the environment variables and build steps differ — follow
+  [NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) instead of this Compose section.
 - `RABBITMQ_URL` in `.env` is for a host-side broker; Compose overrides it inside containers with
   the `rabbitmq` service hostname.
 - **Self-service sign-up** is open by default at `/signup`. Set `SIGNUP_ENABLED="false"` for a
@@ -271,9 +299,9 @@ uses an allowlist or rewrites routes, make sure it forwards those paths and the
 
 > **Development and testing only.** Cloudflare Quick Tunnels are not a production hosting
 > solution: they have no uptime guarantee, get a new random URL on every restart, and are meant
-> for local testing. For production, use Netlify + Supabase (Phase 1) or a named Cloudflare
-> Tunnel behind your own domain. **Savi never needs this tunnel** because Telegram long polling
-> is outbound-only.
+> for local testing. For production, use [Netlify + Supabase](NETLIFY_SUPABASE.md) or a named
+> Cloudflare Tunnel behind your own domain. **Savi never needs this tunnel** because Telegram
+> long polling is outbound-only.
 
 For a quick test on your Mac:
 
@@ -345,15 +373,24 @@ docker compose up -d --force-recreate bot
 
 ## 5. Backup and upgrade
 
-Backup the SQLite volume while the stack is running:
+Take a backup while the stack is running:
 
 ```bash
-docker compose exec app node -e "const db=require('better-sqlite3')('/data/savora.db'); db.backup('/tmp/backup.db').then(()=>console.log('ok'))"
-docker compose cp app:/tmp/backup.db ./savora-$(date +%F).db
+./scripts/backup-db.sh
 ```
 
-Restore by stopping the stack, replacing `/data/savora.db` inside the `savora-data` volume, and
-starting again.
+It runs `pg_dump` (custom format) inside the `postgres` container and keeps the newest snapshots in
+`backups/`. Restore a backup by stopping the application processes and restoring with
+`pg_restore`:
+
+```bash
+docker compose stop app worker bot
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' \
+  < backups/savora-<timestamp>.dump
+docker compose up -d
+```
+
+Test a restore into a scratch database before relying on it.
 
 ### Automated backups
 
@@ -364,11 +401,11 @@ Add cron entries on the host (adjust the path):
 15 4 * * * rclone copy /opt/savora/backups remote:savora-backups >> /var/log/savora-backup.log 2>&1
 ```
 
-`scripts/backup-db.sh` uses SQLite's online backup API, keeps `BACKUP_KEEP` (default 14) snapshots
-in `backups/`, and is also run by every pipeline deploy before containers are replaced. Copy
-backups off-host with `rclone` (for example to Cloudflare R2's free tier) and test a restore
-periodically: stop the stack, put the chosen `.db` back as `/data/savora.db` in the `savora-data`
-volume, then `docker compose up -d`.
+`scripts/backup-db.sh` keeps `BACKUP_KEEP` (default 14) snapshots in `backups/`, and is also run by
+every pipeline deploy before containers are replaced. Copy backups off-host with `rclone` (for
+example to Cloudflare R2's free tier) and test a restore periodically. For Supabase, use the
+managed backups plus off-site `pg_dump "$DIRECT_URL"` copies (see
+[NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md)).
 
 Upgrade after pulling new code:
 
@@ -408,25 +445,25 @@ Prerequisites:
 
 Each deploy runs [`scripts/deploy-server.sh`](../scripts/deploy-server.sh) on the host: it fetches
 and checks out the exact passing commit (detached HEAD; untracked `.env` and `backups/` are kept),
-writes a SQLite backup, builds the image, runs `preflight-deploy.mjs`, recreates the stack, and
+writes a PostgreSQL backup, builds the image, runs `preflight-deploy.mjs`, recreates the stack, and
 waits up to 60 seconds for `/api/health`. A preflight failure stops before the stack is replaced; a
 health failure fails the workflow. For a rollback, dispatch the workflow with the previous commit
 SHA in the optional `deploy_ref` input (or revert the commit and push). Only one deploy runs at a
 time.
 
-## 7. What is still needed for Netlify + Supabase
+## 7. Netlify + Supabase
 
-This stack is the **first deployment** path. Moving to Netlify + Supabase requires:
+The Postgres + Netlify migration is implemented: Prisma `postgresql` + `@prisma/adapter-pg`, a
+Postgres baseline migration (including the OAuth tables), `netlify.toml` with the Next.js runtime,
+and `docker-compose.worker.yml` for the worker/Savi host. Follow
+[NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) for the step-by-step setup.
 
-1. Prisma `postgresql` provider and `@prisma/adapter-pg`.
-2. Supabase connection strings: pooled URL for Netlify Functions and a direct URL for migrations.
-3. A Postgres baseline migration and optional SQLite → Postgres data migration.
-4. Netlify build/deploy configuration with environment variables.
-5. A separate always-on host for Savi and the worker (they cannot run as Netlify Functions).
-6. Phase 2–3 of the [separation roadmap](ROADMAP_SAVI_SEPARATION.md) for a proper bot API.
+Remaining optional work:
 
-Do not point the current SQLite image at Netlify expecting `/data/savora.db` to persist; Netlify
-Functions do not have a durable local disk.
+1. Migrate existing SQLite data separately if you need it (the new schema starts fresh by default).
+2. Phase 2–3 of the [separation roadmap](ROADMAP_SAVI_SEPARATION.md) for a proper bot API and an
+   API-only Savi.
+3. Cross-replica rate limiting; the OAuth/login rate limits are per-process/in-memory.
 
 ## 8. Attach to Meta Muse in WhatsApp (MCP)
 

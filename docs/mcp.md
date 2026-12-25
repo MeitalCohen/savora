@@ -317,9 +317,14 @@ consent, token exchange, MCP tool access, refresh-token rotation/replay, and con
   `.env.example` placeholders are rejected; the preflight warns when OAuth is unconfigured.
   `MCP_TOKEN`/`MCP_USER_ID` are optional and only for the single-user fallback.
 - **Node:** requires Node.js ≥ 24.12 (Docker uses Node 24). `.nvmrc` is 24; use a 24.12+ runtime.
-- **Database:** the `McpToken` table is applied by the existing Prisma migration (`prisma migrate
-  deploy` on app start). The OAuth library creates and migrates its own `mcp_oauth_*` tables in the
-  same SQLite file on first use; there is no new Prisma migration for them.
+- **Database:** PostgreSQL. Both the `McpToken` table and the OAuth server's `mcp_oauth_*` tables
+  are in the committed Prisma migrations (`prisma migrate deploy` on container start, or in the
+  Netlify build via `npm run build:netlify`). Set `DATABASE_URL` to the runtime connection; when
+  using a pooler (Supabase), set `DIRECT_URL` to the direct/session connection for migrations.
+  See [NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) for that deployment.
+- **Serverless (Netlify):** the MCP endpoint and OAuth routes run in the Netlify deployment. Keep
+  the worker on an always-on host for reliable import completion if a function times out; Muse
+  can poll `get_recipe` while the worker finishes the job.
 - **Docker Compose:** the `app` service already loads `.env`. After a code update run
   `docker compose up -d --build`; after changing only env values run `docker compose up -d`.
 - **Settings:** users sign in through Muse OAuth, see/revoke connected apps, and create revocable
