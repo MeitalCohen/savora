@@ -44,6 +44,9 @@ Out of scope:
 - **Dependency updates/alerts:** Dependabot for npm, GitHub Actions, and Docker
   ([config](.github/dependabot.yml)). Requires **Dependency graph** and Dependabot alerts/security
   updates to be enabled. Routine major npm upgrades are intentionally left for manual migrations.
+- **Scheduled audit:** `npm audit` runs weekly and on pushes to `main`; the full report is written
+  to the job summary and uploaded as an artifact, and the job fails only on **critical** advisories
+  ([workflow](.github/workflows/npm-audit.yml)).
 - **Secret scanning / push protection:** enabled in the repository's Code security settings.
   Never commit `.env`; use `.env.example` placeholders, and rotate any secret that is ever exposed.
 

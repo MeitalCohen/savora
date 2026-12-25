@@ -846,6 +846,9 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   ([`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)), dependency review on pull
   requests ([`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml)),
   and Dependabot for npm, GitHub Actions, and Docker ([`.github/dependabot.yml`](.github/dependabot.yml)).
+  A scheduled `npm audit` workflow runs weekly and on pushes to `main`, writes the full report to
+  the job summary, uploads it as an artifact, and fails only on **critical** advisories
+  ([`.github/workflows/npm-audit.yml`](.github/workflows/npm-audit.yml)).
   In Settings → Code security and analysis, enable **Dependency graph** (required for Dependabot
   alerts and dependency review), **Secret scanning + push protection**, Dependabot alerts/security
   updates, and private vulnerability reporting. Report vulnerabilities privately per
