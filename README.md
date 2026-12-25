@@ -846,9 +846,10 @@ For the local (non-Docker) database, copy `prisma/dev.db` while the dev server i
   ([`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)), dependency review on pull
   requests ([`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml)),
   and Dependabot for npm, GitHub Actions, and Docker ([`.github/dependabot.yml`](.github/dependabot.yml)).
-  Enable Secret scanning + push protection, Dependabot alerts/security updates, and private
-  vulnerability reporting in Settings → Code security and analysis. Report vulnerabilities privately
-  per [SECURITY.md](SECURITY.md). The repository and its history contain no committed secrets; the
+  In Settings → Code security and analysis, enable **Dependency graph** (required for Dependabot
+  alerts and dependency review), **Secret scanning + push protection**, Dependabot alerts/security
+  updates, and private vulnerability reporting. Report vulnerabilities privately per
+  [SECURITY.md](SECURITY.md). The repository and its history contain no committed secrets; the
   only `.env`-like file is the placeholder [`.env.example`](.env.example).
 
 ## Known limitations

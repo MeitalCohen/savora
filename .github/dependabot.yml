@@ -8,6 +8,12 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - dependencies
+    # Major upgrades (Prisma 8, TypeScript 7, ...) are intentional migrations, not routine bumps.
+    # Dependabot security updates can still open PRs for vulnerable versions.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
     groups:
       npm-minor-and-patch:
         patterns:

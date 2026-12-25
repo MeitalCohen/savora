@@ -39,9 +39,11 @@ Out of scope:
 - **Code scanning:** CodeQL for JavaScript/TypeScript on pushes, pull requests, and a weekly schedule
   ([workflow](.github/workflows/codeql.yml)).
 - **Dependency review:** blocks pull requests that introduce high/critical vulnerable dependencies
-  ([workflow](.github/workflows/dependency-review.yml)).
+  ([workflow](.github/workflows/dependency-review.yml)). Requires the repository's **Dependency
+  graph** to be enabled in Settings → Code security and analysis.
 - **Dependency updates/alerts:** Dependabot for npm, GitHub Actions, and Docker
-  ([config](.github/dependabot.yml)).
+  ([config](.github/dependabot.yml)). Requires **Dependency graph** and Dependabot alerts/security
+  updates to be enabled. Routine major npm upgrades are intentionally left for manual migrations.
 - **Secret scanning / push protection:** enabled in the repository's Code security settings.
   Never commit `.env`; use `.env.example` placeholders, and rotate any secret that is ever exposed.
 
