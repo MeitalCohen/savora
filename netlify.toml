@@ -5,6 +5,12 @@
 [build.environment]
   NODE_VERSION = "24"
   NEXT_TELEMETRY_DISABLED = "1"
+  # Netlify's secrets scanner treats env var values as secrets and fails the build if a value
+  # appears in the repo/build output. MCP_OAUTH_REDIRECT_HOSTS is Muse's public default
+  # (agent.meta.ai,muse.ai,platform.muse.ai), which is documented in this repo, so omit it from
+  # scanning. SECRETS_SCAN_OMIT_KEYS must list itself too: otherwise its own value (a key name
+  # that appears throughout the repo) is scanned and the build fails.
+  SECRETS_SCAN_OMIT_KEYS = "MCP_OAUTH_REDIRECT_HOSTS,SECRETS_SCAN_OMIT_KEYS"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"

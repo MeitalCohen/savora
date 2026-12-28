@@ -85,6 +85,12 @@ the `@netlify/plugin-nextjs` plugin.
    credentials on Netlify unless you need them there; the bot/worker host has its own `.env`.
    `npm run build:netlify` runs `npm run deploy:check:netlify` first and fails on missing/invalid
    `DATABASE_URL`, `DIRECT_URL`, `APP_BASE_URL`, or `AUTH_SECRET`.
+
+   Netlify's secrets scanner fails the build if an environment variable's value appears anywhere
+   in the repo or build output. `MCP_OAUTH_REDIRECT_HOSTS` has a public, documented default, so
+   `netlify.toml` sets `SECRETS_SCAN_OMIT_KEYS="MCP_OAUTH_REDIRECT_HOSTS,SECRETS_SCAN_OMIT_KEYS"`
+   (the setting must include its own key name, otherwise its value is scanned). Do not override
+   `SECRETS_SCAN_OMIT_KEYS` in the UI with a value that lacks those two keys.
 3. Trigger a deploy by pushing/merging a **real commit** to `main`. The newer Netlify experience
    builds Git-connected apps on push and calls deploys "versions"; there is no separate *Trigger
    deploy* button in the app flow, and an empty commit can show **Didn't build**. Settings live
