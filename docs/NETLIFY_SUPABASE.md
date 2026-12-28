@@ -20,19 +20,22 @@ the self-hosted Docker option runs Postgres as a Compose service instead
      functions open many short connections; the pooler keeps that within Supabase's budget.
    - **Direct** (or **Session pooler**, port `5432`) → `DIRECT_URL` for migrations, seed, and the
      worker/bot host. If direct IPv6 is unavailable, use the session-pooler URL.
-   Keep `sslmode=require`. For Prisma 7's driver adapter, use the raw Supabase URLs; the app's
-   `pg` pools already respect small pool limits.
+   Keep `sslmode=require` **and append `&uselibpqcompat=true`** to both URLs. `pg` 8.23 treats
+   `sslmode=require` as `verify-full`; Supabase's certificate chain is not in Node's trust store, so
+   without the compatibility flag the seed/runtime fails with `self-signed certificate in
+   certificate chain`. `uselibpqcompat=true` restores libpq semantics (still encrypted). For Prisma
+   7's driver adapter, the app's `pg` pools already respect small pool limits.
 3. Run the migrations and first-admin seed once. Either let the Netlify build do it (the build
    command runs `prisma migrate deploy` + `prisma/seed.ts --if-empty` + `next build`), or run it
    from your machine with the two URLs exported:
 
    ```bash
-   DATABASE_URL="postgresql://...6543/postgres?sslmode=require" \
-   DIRECT_URL="postgresql://...5432/postgres?sslmode=require" \
+   DATABASE_URL="postgresql://...6543/postgres?sslmode=require&uselibpqcompat=true" \
+   DIRECT_URL="postgresql://...5432/postgres?sslmode=require&uselibpqcompat=true" \
    npm run db:deploy
 
-   DATABASE_URL="postgresql://...6543/postgres?sslmode=require" \
-   DIRECT_URL="postgresql://...5432/postgres?sslmode=require" \
+   DATABASE_URL="postgresql://...6543/postgres?sslmode=require&uselibpqcompat=true" \
+   DIRECT_URL="postgresql://...5432/postgres?sslmode=require&uselibpqcompat=true" \
    SEED_USERNAME="admin" SEED_EMAIL="you@example.com" SEED_PASSWORD="<strong password>" \
    SEED_DISPLAY_NAME="Savora Admin" \
    npm run db:seed
@@ -61,8 +64,8 @@ the `@netlify/plugin-nextjs` plugin.
    site origin, e.g. `https://<site>.netlify.app`:
 
    ```dotenv
-   DATABASE_URL="postgresql://...6543/postgres?sslmode=require"
-   DIRECT_URL="postgresql://...5432/postgres?sslmode=require"
+   DATABASE_URL="postgresql://...6543/postgres?sslmode=require&uselibpqcompat=true"
+   DIRECT_URL="postgresql://...5432/postgres?sslmode=require&uselibpqcompat=true"
    APP_BASE_URL="https://<site>.netlify.app"
    AUTH_SECRET="<openssl rand -base64 32>"
    SEED_USERNAME="admin"
@@ -73,8 +76,8 @@ the `@netlify/plugin-nextjs` plugin.
    MCP_OAUTH_SIGNING_KEY="<RSA PKCS8 PEM on one line>"
    MCP_OAUTH_REDIRECT_HOSTS="agent.meta.ai,muse.ai,platform.muse.ai"
    TELEGRAM_BOT_USERNAME="your_savi_bot"
-   PRISMA_PG_POOL_MAX="3"
-   MCP_OAUTH_PG_POOL_MAX="2"
+   PRISMA_PG_POOL_MAX="1"
+   MCP_OAUTH_PG_POOL_MAX="1"
    ```
 
    Optional: `DEEPSEEK_API_KEY`, `BOT_API_TOKEN` (only for external REST bots), `MCP_TOKEN` +
@@ -82,9 +85,15 @@ the `@netlify/plugin-nextjs` plugin.
    credentials on Netlify unless you need them there; the bot/worker host has its own `.env`.
    `npm run build:netlify` runs `npm run deploy:check:netlify` first and fails on missing/invalid
    `DATABASE_URL`, `DIRECT_URL`, `APP_BASE_URL`, or `AUTH_SECRET`.
-3. Trigger a deploy. The build applies migrations, seeds the first admin only when the database is
-   empty, and builds the Next.js app. Check `https://<site>.netlify.app/api/health` returns
-   `{"status":"ok"}`.
+3. Trigger a deploy by pushing/merging a **real commit** to `main`. The newer Netlify experience
+   builds Git-connected apps on push and calls deploys "versions"; there is no separate *Trigger
+   deploy* button in the app flow, and an empty commit can show **Didn't build**. Settings live
+   under **Manage**; deploy logs live under **Activity → Deploys**. The build applies migrations,
+   seeds the first admin only when the database is empty, and builds the Next.js app. Check
+   `https://<site>.netlify.app/api/health` returns `{"status":"ok"}`.
+   If a deploy says **Didn't build**, open **Manage → Build & deploy** and verify the base directory
+   is the repo root, build command is `npm run build:netlify`, publish directory is `.next`, and
+   Node is 24; save, then push a real change or trigger a build hook.
 4. Netlify's Git integration redeploys on pushes to `main`. For safer flow, protect `main` in
    GitHub so only PRs with green CI merge; Netlify then builds the merged commit. The existing
    Docker deploy workflow (`deploy.yml`) still targets a self-hosted Compose host and skips until
