@@ -7,6 +7,9 @@ export type ActivityActionValue = (typeof ACTIVITY_ACTIONS)[number];
 
 export const ACTIVITY_PAGE_SIZE = 25;
 
+/** Page size for the admin users table. */
+export const ADMIN_USERS_PAGE_SIZE = 20;
+
 export type ActivityQuery = {
   userId: string;
   action: ActivityActionValue | "all";

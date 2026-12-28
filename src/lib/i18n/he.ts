@@ -59,6 +59,24 @@ export const he = {
     disabled: "החשבון הזה מושבת. אפשר לפנות למנהל המערכת.",
     noAccount: "עוד אין לכם חשבון?",
     signupLink: "הרשמה",
+    welcome: {
+      title: "כל המתכונים שלכם, במקום אחד",
+      text: "Savora היא ספר המתכונים האישי שלכם — לשמור מתכונים מכל מקור, לארגן אותם בתיקיות, ולשתף עם מי שאוהבים.",
+      features: {
+        save: {
+          title: "שומרים הכל במקום אחד",
+          text: "מתכונים מהמשפחה, מייבוא קישור או מהבוט של Savi — כולם שמורים בספר אחד.",
+        },
+        organize: {
+          title: "מארגנים לפי תיקיות",
+          text: "תיקיות, מועדפים וחיפוש — כדי למצוא את המתכון המתאים בדיוק כשצריך.",
+        },
+        share: {
+          title: "משתפים עם אחרים",
+          text: "משתפים תיקיות עם משפחה וחברים, וגם הם יכולים להוסיף אליהן מתכונים.",
+        },
+      },
+    },
   },
   signup: {
     title: "הרשמה ל-Savora",
@@ -102,6 +120,8 @@ export const he = {
     usernameTaken: "שם המשתמש הזה כבר תפוס",
     passwordTitle: "שינוי סיסמה",
     passwordHint: "לפחות 8 תווים. שאר הסשנים הפתוחים ינותקו.",
+    showPassword: "הצגת הסיסמה",
+    hidePassword: "הסתרת הסיסמה",
     currentPassword: "סיסמה נוכחית",
     newPassword: "סיסמה חדשה",
     passwordSave: "עדכון הסיסמה",
@@ -971,10 +991,27 @@ export const he = {
       usersLink: "לניהול משתמשים",
       requestsLink: "למרכז הפניות",
       noActivity: "עוד אין פעילות במערכת.",
+      quickActionsTitle: "פעולות מהירות",
+      actionHints: {
+        users: "ניהול חשבונות, השבתה, איפוס סיסמה ומחיקה",
+        requests: "מענה לפניות ודיווחים מהמשתמשים",
+        activity: "כל הפעולות האחרונות במערכת",
+        aiUsage: "קריאות AI, טוקנים ועלות משוערת",
+      },
     },
     users: {
       title: "משתמשים",
       subtitle: "כל החשבונות במערכת, עם סטטיסטיקות ופעילות אחרונה.",
+      total: (n: number) => (n === 1 ? "משתמש אחד" : `${n} משתמשים`),
+      empty: "עדיין אין משתמשים להצגה.",
+      table: {
+        user: "משתמש",
+        status: "סטטוס",
+        joined: "נרשם",
+        content: "תוכן",
+        lastActivity: "פעילות אחרונה",
+        actions: "פעולות",
+      },
       manage: "ניהול המשתמש",
       adminBadge: "מנהל",
       disabledBadge: "מושבת",
@@ -1055,6 +1092,13 @@ export const he = {
       empty: "לא נמצאו פעילויות.",
       emptyHint: "אפשר לשנות את הסינון או לנקות אותו.",
       unknownUser: "מערכת / משתמש שנמחק",
+      table: {
+        action: "פעולה",
+        user: "משתמש",
+        target: "יעד",
+        details: "פירוט",
+        time: "זמן",
+      },
       details: {
         outcome: "תוצאה",
         itemsAdded: (added: number, recipes: number, skipped: number) =>

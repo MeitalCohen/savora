@@ -16,17 +16,15 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf7f2" },
-    { media: "(prefers-color-scheme: dark)", color: "#12100d" },
-  ],
+  // Light is the default regardless of the OS preference; dark is opt-in from the account menu.
+  themeColor: "#f6efe3",
 };
 
 /**
- * Runs before first paint so a dark-mode user never sees a white flash. An explicit choice in
- * localStorage wins; otherwise the OS preference decides.
+ * Runs before first paint so a chosen dark theme never flashes light. Light is the default: only
+ * an explicit "dark" in localStorage turns dark mode on.
  */
-const themeInitScript = `(function(){try{var k="savora-theme";var s=localStorage.getItem(k);var d=s==="dark"||(s!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
+const themeInitScript = `(function(){try{var k="savora-theme";var s=localStorage.getItem(k);var d=s==="dark";var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#39352f":"#f6efe3");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -31,56 +31,81 @@ export function ActivityList({
   }
 
   return (
-    <ul className="flex flex-col gap-2">
-      {items.map((item) => {
-        const targetHref = activityTargetHref(item);
-        const detail = activityDetail(item);
-
-        return (
-          <li key={item.id} className="card flex flex-col gap-1 p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("chip", actionTone(item.action))}>
-                {he.admin.activity.action[item.action]}
-              </span>
-
-              {showUser ? (
-                item.actor ? (
-                  <Link
-                    href={`/admin/users/${item.actor.id}`}
-                    className="text-sm font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
-                  >
-                    {item.actor.displayName}
-                  </Link>
-                ) : (
-                  <span className="text-sm text-muted">{he.admin.activity.unknownUser}</span>
-                )
-              ) : null}
-
-              <time dateTime={item.createdAt} className="ms-auto text-xs text-muted">
-                {formatDateTime(item.createdAt)}
-              </time>
-            </div>
-
-            {item.targetLabel ? (
-              <p className="break-words text-sm text-ink">
-                {targetHref ? (
-                  <Link
-                    href={targetHref}
-                    className="underline-offset-2 hover:text-accent hover:underline"
-                  >
-                    {item.targetLabel}
-                  </Link>
-                ) : (
-                  item.targetLabel
-                )}
-              </p>
+    <div className="card overflow-x-auto p-0">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead className="border-b border-line bg-paper/60 text-xs text-muted">
+          <tr>
+            <th className="px-3 py-2.5 text-start font-medium">
+              {he.admin.activity.table.action}
+            </th>
+            {showUser ? (
+              <th className="px-3 py-2.5 text-start font-medium">
+                {he.admin.activity.table.user}
+              </th>
             ) : null}
+            <th className="px-3 py-2.5 text-start font-medium">
+              {he.admin.activity.table.target}
+            </th>
+            <th className="px-3 py-2.5 text-start font-medium">
+              {he.admin.activity.table.details}
+            </th>
+            <th className="px-3 py-2.5 text-end font-medium">{he.admin.activity.table.time}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {items.map((item) => {
+            const targetHref = activityTargetHref(item);
+            const detail = activityDetail(item);
 
-            {detail ? <p className="break-words text-xs text-muted">{detail}</p> : null}
-          </li>
-        );
-      })}
-    </ul>
+            return (
+              <tr key={item.id} className="transition-colors hover:bg-paper/50">
+                <td className="px-3 py-2.5 align-top">
+                  <span className={cn("chip whitespace-nowrap", actionTone(item.action))}>
+                    {he.admin.activity.action[item.action]}
+                  </span>
+                </td>
+                {showUser ? (
+                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                    {item.actor ? (
+                      <Link
+                        href={`/admin/users/${item.actor.id}`}
+                        className="text-sm font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                      >
+                        {item.actor.displayName}
+                      </Link>
+                    ) : (
+                      <span className="text-sm text-muted">{he.admin.activity.unknownUser}</span>
+                    )}
+                  </td>
+                ) : null}
+                <td className="px-3 py-2.5 align-top">
+                  {item.targetLabel ? (
+                    targetHref ? (
+                      <Link
+                        href={targetHref}
+                        className="break-words text-sm text-ink underline-offset-2 hover:text-accent hover:underline"
+                      >
+                        {item.targetLabel}
+                      </Link>
+                    ) : (
+                      <span className="break-words text-sm text-ink">{item.targetLabel}</span>
+                    )
+                  ) : (
+                    <span className="text-sm text-muted">—</span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5 align-top text-xs text-muted">
+                  {detail ?? "—"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 align-top text-end text-xs text-muted">
+                  <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

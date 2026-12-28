@@ -1,21 +1,23 @@
 @import "tailwindcss";
 
-/* `dark` is driven by a class on <html> (set before paint by the root layout script), so the
-   user's explicit choice and the OS preference can both be honoured without a flash. */
+/* `dark` is driven by a class on <html> (set before paint by the root layout script) from the
+   user's explicit choice in the menu. Light is the default regardless of the OS preference. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light;
 
-  --paper: #faf7f2;
-  --surface: #ffffff;
-  --ink: #221d18;
-  --muted: #6b6259;
-  --line: #e7ded2;
-  --accent: #9a4a1f;
-  --accent-strong: #7f3a14;
-  --accent-soft: #fbe9df;
-  --on-accent: #ffffff;
+  /* Cozy Cream: cream paper, ivory cards, oatmeal fields, sage as an accent only. */
+  --paper: #f6efe3;
+  --surface: #fffaf2;
+  --field: #efe5d6;
+  --ink: #3d3329;
+  --muted: #756451;
+  --line: #d8c8b3;
+  --accent: #526b46;
+  --accent-strong: #445a3a;
+  --accent-soft: #e9eedd;
+  --on-accent: #fffaf2;
   --success: #1f6b45;
   --success-soft: #e3f3e9;
   --on-success: #ffffff;
@@ -33,21 +35,23 @@
   --cat-purple-soft: #f3e8ff;
   --cat-pink: #be185d;
   --cat-pink-soft: #fce7f3;
-  --shadow-card: 0 1px 2px rgb(34 29 24 / 0.04);
+  --shadow-card: 0 1px 2px rgb(61 51 41 / 0.06);
 }
 
 .dark {
   color-scheme: dark;
 
-  --paper: #12100d;
-  --surface: #1c1814;
-  --ink: #f4ede4;
-  --muted: #b4a798;
-  --line: #352c24;
-  --accent: #e3894f;
-  --accent-strong: #f2a271;
-  --accent-soft: #3a2318;
-  --on-accent: #1c1109;
+  /* Soft Dusk: warm gray-brown paper, soft taupe cards, lighter taupe fields, light olive-sage. */
+  --paper: #39352f;
+  --surface: #474239;
+  --field: #534d43;
+  --ink: #fff7e8;
+  --muted: #d4c8b6;
+  --line: #766c5e;
+  --accent: #c2cea9;
+  --accent-strong: #d2dcbd;
+  --accent-soft: #4b4f40;
+  --on-accent: #29261f;
   --success: #7ccfa0;
   --success-soft: #16311f;
   --on-success: #0e1f14;
@@ -79,6 +83,7 @@
 @theme inline {
   --color-paper: var(--paper);
   --color-surface: var(--surface);
+  --color-field: var(--field);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -94,6 +99,14 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-star: var(--star);
+  --color-cat-blue: var(--cat-blue);
+  --color-cat-blue-soft: var(--cat-blue-soft);
+  --color-cat-teal: var(--cat-teal);
+  --color-cat-teal-soft: var(--cat-teal-soft);
+  --color-cat-purple: var(--cat-purple);
+  --color-cat-purple-soft: var(--cat-purple-soft);
+  --color-cat-pink: var(--cat-pink);
+  --color-cat-pink-soft: var(--cat-pink-soft);
 }
 
 @layer base {
@@ -155,7 +168,7 @@
   }
 
   .btn-secondary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-transparent px-4 py-2 text-sm font-medium text-ink transition-colors;
     @apply hover:bg-paper disabled:cursor-not-allowed disabled:opacity-60;
   }
 
@@ -177,7 +190,7 @@
 
   .field {
     /* 16px on phones prevents iOS Safari's focus zoom; scaled down from `sm` upward. */
-    @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base text-ink sm:text-sm;
+    @apply min-h-11 w-full rounded-xl border border-line bg-field px-3 py-2 text-base text-ink sm:text-sm;
     @apply placeholder:text-muted/70 focus:border-accent focus:outline-none;
   }
 

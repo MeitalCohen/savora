@@ -7,13 +7,15 @@ import { he } from "@/lib/i18n/he";
 import { logoutAction } from "@/server/auth/actions";
 
 import { AppMark } from "./app-mark";
+import { ThemeMenuToggle } from "./theme-toggle";
 import { UserAvatar } from "./user-avatar";
 
 /**
  * Responsive app header.
  *
  * On phones the eight legacy nav links used to wrap into three dense rows. Now the important
- * actions (home, theme, menu) stay on one compact bar and the rest live in a large-target panel.
+ * actions (home, help, account, menu) stay on one compact bar and the rest live in a large-target
+ * panel. The light/dark switch lives in the account menu.
  *
  * Primary links are plain anchors on purpose: they always work inside in-app browsers (the link
  * from Savi opens in Telegram's webview) and every tap fetches the current library, including
@@ -176,6 +178,9 @@ export function AppHeader({
                     {he.nav.admin}
                   </a>
                 ) : null}
+                <div className="mt-1 border-t border-line pt-1">
+                  <ThemeMenuToggle />
+                </div>
                 <form action={logoutAction} role="none" className="mt-1 border-t border-line pt-1">
                   <button
                     type="submit"

@@ -1,37 +1,46 @@
 "use client";
 
+import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { toggleTheme } from "@/lib/theme";
 
 /**
  * Light/dark switch.
  *
- * The icon is chosen with the `dark:` variant instead of React state, so the server-rendered
- * markup and the first client render always match. The class itself was already set before
- * paint by the root layout script.
+ * The icon and label are chosen with the `dark:` variant instead of React state, so the
+ * server-rendered markup and the first client render always match. The class itself was already
+ * set before paint by the root layout script.
  */
-export function ThemeToggle() {
-  function toggle() {
-    const root = document.documentElement;
-    const next = !root.classList.contains("dark");
-    root.classList.toggle("dark", next);
-    root.style.colorScheme = next ? "dark" : "light";
-    try {
-      localStorage.setItem("savora-theme", next ? "dark" : "light");
-    } catch {
-      // Storage can be unavailable (private mode); toggling still works for this page.
-    }
-  }
-
+export function ThemeToggle({ className }: { className?: string }) {
   return (
     <button
       type="button"
-      onClick={toggle}
-      className="nav-icon"
+      onClick={toggleTheme}
+      className={cn("nav-icon", className)}
       aria-label={he.theme.toggle}
       title={he.theme.toggle}
     >
       <MoonIcon className="size-5 dark:hidden" />
       <SunIcon className="hidden size-5 dark:block" />
+    </button>
+  );
+}
+
+/** Full-width account-menu row that switches between light and dark mode. */
+export function ThemeMenuToggle() {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-label={he.theme.toggle}
+      title={he.theme.toggle}
+      onClick={toggleTheme}
+      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-ink hover:bg-paper focus-visible:bg-paper focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+    >
+      <MoonIcon className="size-5 text-muted dark:hidden" />
+      <SunIcon className="hidden size-5 text-muted dark:block" />
+      <span className="dark:hidden">{he.theme.dark}</span>
+      <span className="hidden dark:inline">{he.theme.light}</span>
     </button>
   );
 }

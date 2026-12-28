@@ -183,19 +183,19 @@ function renderConsentPage(model: ConsentModelType): string {
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #faf7f2; color: #2b2118; }
-  main { width: min(100%, 32rem); padding: 1.5rem; border: 1px solid #eadfd1; border-radius: 1rem; background: #fff; box-shadow: 0 12px 35px rgb(60 40 20 / 10%); }
-  .brand { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; font-size: .8rem; color: #8a7765; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6efe3; color: #3d3329; }
+  main { width: min(100%, 32rem); padding: 1.5rem; border: 1px solid #d8c8b3; border-radius: 1rem; background: #fffaf2; box-shadow: 0 12px 35px rgb(61 51 41 / 10%); }
+  .brand { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; font-size: .8rem; color: #756451; }
   h1 { margin: 0 0 .75rem; font-size: 1.35rem; line-height: 1.4; }
-  .host { display: inline-block; margin-inline-start: .35rem; padding: .15rem .5rem; border-radius: 999px; background: #f1e8dc; color: #6b5d4f; font-size: .75rem; vertical-align: middle; }
+  .host { display: inline-block; margin-inline-start: .35rem; padding: .15rem .5rem; border-radius: 999px; background: #efe5d6; color: #445a3a; font-size: .75rem; vertical-align: middle; }
   p { margin: .6rem 0; line-height: 1.65; font-size: .95rem; }
-  .muted { color: #6b5d4f; font-size: .85rem; }
-  .warn { padding: .65rem .8rem; border-radius: .75rem; background: #fff3dd; color: #7a4b00; font-size: .85rem; }
-  .user { padding: .65rem .8rem; border-radius: .75rem; background: #f1f6ef; color: #315b2d; font-size: .9rem; }
+  .muted { color: #756451; font-size: .85rem; }
+  .warn { padding: .65rem .8rem; border-radius: .75rem; background: #fdf0d5; color: #8a5a00; font-size: .85rem; }
+  .user { padding: .65rem .8rem; border-radius: .75rem; background: #e9eedd; color: #445a3a; font-size: .9rem; }
   .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
-  button { min-height: 2.75rem; padding: .55rem 1.1rem; border-radius: .75rem; border: 1px solid #d8c9b8; background: #fff; color: #2b2118; font: inherit; font-weight: 600; cursor: pointer; }
-  button.approve { border-color: #a24f2d; background: #a24f2d; color: #fff; }
-  a { color: #a24f2d; }
+  button { min-height: 2.75rem; padding: .55rem 1.1rem; border-radius: .75rem; border: 1px solid #d8c8b3; background: transparent; color: #3d3329; font: inherit; font-weight: 600; cursor: pointer; }
+  button.approve { border-color: #526b46; background: #526b46; color: #fffaf2; }
+  a { color: #526b46; }
 </style>
 </head>
 <body>

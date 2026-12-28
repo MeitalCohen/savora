@@ -65,17 +65,67 @@ const userSelect = {
 type UserRow = Prisma.UserGetPayload<{ select: typeof userSelect }>;
 
 export async function listAdminUsers(): Promise<AdminUserDto[]> {
-  const [rows, activity] = await Promise.all([
-    prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: userSelect }),
-    prisma.activityLog.groupBy({ by: ["userId"], _max: { createdAt: true } }),
-  ]);
+  const rows = await prisma.user.findMany({
+    orderBy: { createdAt: "asc" },
+    select: userSelect,
+  });
+  const lastByUser = await lastActivityByUser(rows.map((row) => row.id));
+
+  return rows.map((row) => toUserDto(row, lastByUser.get(row.id) ?? null));
+}
+
+export type AdminUsersPageResult = {
+  items: AdminUserDto[];
+  total: number;
+  page: number;
+  pageCount: number;
+};
+
+/**
+ * Paginated admin user list. An out-of-range page is clamped to the last page, so a stale URL or
+ * a user deleted while paginating never renders an empty table by accident.
+ */
+export async function listAdminUsersPage({
+  page = 1,
+  pageSize = 20,
+}: {
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<AdminUsersPageResult> {
+  const total = await prisma.user.count();
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), pageCount);
+
+  const rows = await prisma.user.findMany({
+    orderBy: { createdAt: "asc" },
+    select: userSelect,
+    skip: (safePage - 1) * pageSize,
+    take: pageSize,
+  });
+  const lastByUser = await lastActivityByUser(rows.map((row) => row.id));
+
+  return {
+    items: rows.map((row) => toUserDto(row, lastByUser.get(row.id) ?? null)),
+    total,
+    page: safePage,
+    pageCount,
+  };
+}
+
+async function lastActivityByUser(ids: string[]): Promise<Map<string, Date>> {
+  if (ids.length === 0) return new Map();
+
+  const activity = await prisma.activityLog.groupBy({
+    by: ["userId"],
+    where: { userId: { in: ids } },
+    _max: { createdAt: true },
+  });
 
   const lastByUser = new Map<string, Date>();
   for (const row of activity) {
     if (row.userId && row._max.createdAt) lastByUser.set(row.userId, row._max.createdAt);
   }
-
-  return rows.map((row) => toUserDto(row, lastByUser.get(row.id) ?? null));
+  return lastByUser;
 }
 
 export async function getAdminUser(id: string): Promise<AdminUserDto | null> {

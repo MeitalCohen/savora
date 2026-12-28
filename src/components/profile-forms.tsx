@@ -2,9 +2,11 @@
 
 import { useActionState } from "react";
 
+import { PasswordInput } from "@/components/password-input";
 import { AVATAR_OPTIONS } from "@/lib/avatar";
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { applyTheme } from "@/lib/theme";
 import {
   changePasswordAction,
   updateAvatarAction,
@@ -165,11 +167,9 @@ export function ProfilePasswordForm() {
         <label className="label" htmlFor="profile-current-password">
           {he.profile.currentPassword}
         </label>
-        <input
+        <PasswordInput
           id="profile-current-password"
           name="currentPassword"
-          type="password"
-          className="field"
           autoComplete="current-password"
           required
         />
@@ -179,11 +179,9 @@ export function ProfilePasswordForm() {
         <label className="label" htmlFor="profile-new-password">
           {he.profile.newPassword}
         </label>
-        <input
+        <PasswordInput
           id="profile-new-password"
           name="newPassword"
-          type="password"
-          className="field"
           autoComplete="new-password"
           minLength={8}
           maxLength={200}
@@ -208,18 +206,6 @@ export function ProfilePasswordForm() {
  * `dark:` CSS (no React state), so it always matches the theme class already applied before paint.
  */
 export function ProfileThemeForm() {
-  function setTheme(mode: "light" | "dark") {
-    const root = document.documentElement;
-    const dark = mode === "dark";
-    root.classList.toggle("dark", dark);
-    root.style.colorScheme = dark ? "dark" : "light";
-    try {
-      localStorage.setItem("savora-theme", mode);
-    } catch {
-      // Storage can be unavailable (private mode); the choice still applies to this page.
-    }
-  }
-
   return (
     <div
       role="group"
@@ -228,7 +214,7 @@ export function ProfileThemeForm() {
     >
       <button
         type="button"
-        onClick={() => setTheme("light")}
+        onClick={() => applyTheme("light")}
         title={he.theme.light}
         className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-transparent bg-accent px-4 text-sm font-medium text-on-accent transition-colors dark:border-line dark:bg-surface dark:text-muted"
       >
@@ -237,7 +223,7 @@ export function ProfileThemeForm() {
       </button>
       <button
         type="button"
-        onClick={() => setTheme("dark")}
+        onClick={() => applyTheme("dark")}
         title={he.theme.dark}
         className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-medium text-muted transition-colors dark:border-transparent dark:bg-accent dark:text-on-accent"
       >
