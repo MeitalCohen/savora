@@ -93,7 +93,32 @@ export const he = {
     usernameTaken: "שם המשתמש הזה כבר תפוס",
     haveAccount: "כבר יש לכם חשבון?",
     loginLink: "כניסה",
-    disabled: "ההרשמה סגורה כרגע. אפשר להתחבר עם חשבון קיים.",
+    disabled: "ההרשמה סגורה כרגע. אפשר לשלוח בקשת אישור למנהל, או להתחבר עם חשבון קיים.",
+    approval: {
+      title: "בקשת אישור הרשמה",
+      body: "ההרשמה סגורה כרגע. אפשר לשלוח למנהל המערכת בקשת אישור עם כתובת האימייל שלכם.",
+      email: "כתובת האימייל שלכם",
+      note: "הערה למנהל (לא חובה)",
+      notePlaceholder: "אפשר להוסיף כמה מילים על מי אתם או למה אתם רוצים חשבון.",
+      submit: "שליחת בקשת אישור",
+      submitting: "שולח…",
+      cancel: "ביטול",
+      close: "סגירה",
+      sentTitle: "בקשת האישור נשלחה",
+      sentBody: "הבקשה נשלחה למנהל המערכת. אפשר יהיה להירשם לאחר שהחשבון יאושר.",
+      emailInvalid: "בדקו שכתובת האימייל תקינה",
+      accountExists: "כתובת האימייל הזו כבר רשומה. אפשר להתחבר.",
+      signupOpen: "ההרשמה פתוחה כרגע — אפשר להירשם ישירות.",
+      failed: "לא הצלחנו לשלוח את הבקשה. נסו שוב.",
+      subject: (email: string) => `בקשת אישור הרשמה: ${email}`,
+      message: (input: { email: string; username: string; note: string }) =>
+        [
+          "בקשה לפתיחת חשבון חדש ב-Savora.",
+          `אימייל: ${input.email}`,
+          `שם משתמש מבוקש: ${input.username || "לא צוין"}`,
+          `הערה: ${input.note || "—"}`,
+        ].join("\n"),
+    },
   },
   profile: {
     title: "הפרופיל שלי",
@@ -227,9 +252,9 @@ export const he = {
       notTried: "עוד לא ניסינו",
     },
     sortLabel: "מיון",
-    emptyTitle: "עוד אין מתכונים כאן",
-    emptyBody: "אפשר להוסיף מתכון ידנית, וברגע שתהיה תמיכה בייבוא מקישורים הוא יופיע גם כאן.",
-    emptyAction: "הוספת מתכון ראשון",
+    emptyTitle: "אין כאן מתכונים עדיין",
+    emptyBody: "אפשר להוסיף מתכון חדש, וברגע שהוא יתווסף הוא יופיע כאן.",
+    emptyAction: "הוספת מתכון",
     noResultsTitle: "לא נמצאו מתכונים",
     noResultsBody: "אפשר לנסות חיפוש אחר או לנקות את הסינון.",
   },
@@ -990,8 +1015,9 @@ export const he = {
       ERROR_PAGE: "עמוד שגיאה",
       IMPORT: "ייבוא מקישור",
       CONVERSATION_IMPORT: "ייבוא משיחה",
+      SIGNUP: "בקשת הרשמה",
     } satisfies Record<
-      "MANUAL" | "ERROR_PAGE" | "IMPORT" | "CONVERSATION_IMPORT",
+      "MANUAL" | "ERROR_PAGE" | "IMPORT" | "CONVERSATION_IMPORT" | "SIGNUP",
       string
     >,
     importErrorSubject: "תקלה בייבוא מתכון",
@@ -1275,8 +1301,9 @@ export const he = {
         ERROR_PAGE: "עמוד שגיאה",
         IMPORT: "ייבוא מקישור",
         CONVERSATION_IMPORT: "ייבוא משיחה",
+        SIGNUP: "בקשת הרשמה",
       } satisfies Record<
-        "MANUAL" | "ERROR_PAGE" | "IMPORT" | "CONVERSATION_IMPORT",
+        "MANUAL" | "ERROR_PAGE" | "IMPORT" | "CONVERSATION_IMPORT" | "SIGNUP",
         string
       >,
       context: {
