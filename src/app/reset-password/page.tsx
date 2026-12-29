@@ -50,7 +50,7 @@ export default async function ResetPasswordPage({
       <p className="mt-5 text-center text-sm text-muted">
         <Link
           href="/login"
-          className="font-medium text-accent underline-offset-2 hover:underline"
+          className="font-medium text-accent underline underline-offset-2"
         >
           {he.resetPassword.backToLogin}
         </Link>

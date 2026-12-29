@@ -67,7 +67,7 @@ export default async function ImportHistoryPage({ searchParams }: { searchParams
                 <Link
                   href={`/import/${job.id}`}
                   dir="ltr"
-                  className="max-w-full truncate text-start text-accent underline-offset-2 hover:underline"
+                  className="max-w-full truncate text-start text-accent underline underline-offset-2"
                 >
                   {job.submittedUrl}
                 </Link>
@@ -109,7 +109,7 @@ export default async function ImportHistoryPage({ searchParams }: { searchParams
                   </span>
                   <Link
                     href={`/import/conversation/${item.id}`}
-                    className="text-accent underline-offset-2 hover:underline"
+                    className="text-accent underline underline-offset-2"
                   >
                     {item.sourceUrl ?? he.import.conversation.sourcePaste}
                   </Link>

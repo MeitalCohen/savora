@@ -40,10 +40,16 @@ export default async function ConversationImportPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/recipes/new" className="text-muted hover:text-accent">
+        <Link
+          href="/recipes/new"
+          className="text-muted underline underline-offset-2 hover:text-accent"
+        >
           {he.import.conversation.backToNew}
         </Link>
-        <Link href="/import" className="text-muted hover:text-accent">
+        <Link
+          href="/import"
+          className="text-muted underline underline-offset-2 hover:text-accent"
+        >
           {he.import.conversation.backToHistory}
         </Link>
       </div>
@@ -67,7 +73,7 @@ export default async function ConversationImportPage({ params }: PageProps) {
                 target="_blank"
                 rel="noreferrer noopener"
                 dir="ltr"
-                className="text-accent underline-offset-2 hover:underline"
+                className="text-accent underline underline-offset-2"
               >
                 {conversationImport.sourceUrl}
               </a>

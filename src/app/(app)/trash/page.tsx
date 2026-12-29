@@ -52,7 +52,7 @@ export default async function TrashPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/recipes/${recipe.id}`}
-                      className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                      className="font-medium text-ink underline underline-offset-2 hover:text-accent"
                     >
                       {recipe.title}
                     </Link>

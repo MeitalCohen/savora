@@ -391,13 +391,6 @@ export function RecipeForm({
             {categories.map((category) => (
               <option key={category.id} value={category.id}>
                 {category.label ?? category.name}
-                {category.isShared
-                  ? ` — ${
-                      category.sharedBy
-                        ? he.categories.sharedBy(category.sharedBy)
-                        : he.categories.sharedBadge
-                    }`
-                  : ""}
               </option>
             ))}
             <option value={NEW_CATEGORY_VALUE}>{he.form.newCategoryOption}</option>

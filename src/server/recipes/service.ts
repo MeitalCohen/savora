@@ -153,6 +153,24 @@ const listSelect = {
   },
 } satisfies Prisma.RecipeSelect;
 
+/**
+ * Lightweight projection for picking the recipes on a library page before loading the full
+ * card data. It only carries the sort keys and the latest attempt (plus the attempt count) so a
+ * large library never ships the heavy card fields and every cooking attempt to the page.
+ */
+const libraryCandidateSelect = {
+  id: true,
+  title: true,
+  isFavorite: true,
+  createdAt: true,
+  _count: { select: { cookingAttempts: true } },
+  cookingAttempts: {
+    select: { outcome: true, cookedAt: true, createdAt: true },
+    orderBy: [{ cookedAt: "desc" }, { createdAt: "desc" }],
+    take: 1,
+  },
+} satisfies Prisma.RecipeSelect;
+
 const detailInclude = {
   owner: { select: { displayName: true } },
   category: { select: { id: true, name: true } },
@@ -212,15 +230,19 @@ export function matchesOutcomeFilter(
   }
 }
 
-/**
- * The library shows the viewer's own recipes plus every recipe filed in a folder they can access
- * (their own folders and folders shared with them). Selecting a folder includes its accessible
- * nested subfolders, so a parent folder behaves like "everything in here".
- */
-export async function listRecipes(ownerId: string, query: LibraryQuery): Promise<RecipeSummaryDto[]> {
-  const search = query.q.trim();
-  const access = await accessibleCategoryContextForUser(ownerId);
+type LibraryAccessContext = Awaited<ReturnType<typeof accessibleCategoryContextForUser>>;
 
+/**
+ * Filter conditions shared by the full list and the paginated view. The library shows the
+ * viewer's own recipes plus every recipe filed in a folder they can access (their own folders
+ * and folders shared with them); selecting a folder includes its accessible nested subfolders.
+ */
+function buildLibraryConditions(
+  ownerId: string,
+  query: LibraryQuery,
+  access: LibraryAccessContext,
+): Prisma.RecipeWhereInput[] {
+  const search = query.q.trim();
   const conditions: Prisma.RecipeWhereInput[] = [
     { deletedAt: null, status: { not: "ARCHIVED" } },
     access.ids.size > 0
@@ -255,6 +277,14 @@ export async function listRecipes(ownerId: string, query: LibraryQuery): Promise
   // Favorites belong to the recipe's owner, so the favorites filter only applies to own recipes.
   if (query.favorites) conditions.push({ ownerId, isFavorite: true });
 
+  return conditions;
+}
+
+/** Full sorted list of every matching recipe (used by the bot API and internal callers). */
+export async function listRecipes(ownerId: string, query: LibraryQuery): Promise<RecipeSummaryDto[]> {
+  const access = await accessibleCategoryContextForUser(ownerId);
+  const conditions = buildLibraryConditions(ownerId, query, access);
+
   const rows = await prisma.recipe.findMany({
     where: { AND: conditions },
     select: listSelect,
@@ -275,30 +305,117 @@ export type RecipeLibraryPage = {
 };
 
 /**
- * Paginated view of `listRecipes`. Outcome filtering and sorting happen in memory, so the full
- * filtered list is sliced here; an out-of-range page clamps to the last page instead of 404ing.
+ * Paginated view of the library. The default (newest/favorites, no outcome filter) sorts and
+ * slices in SQL so only one page of heavy card data leaves the database. Outcome filtering and
+ * the remaining sorts need each recipe's latest attempt, so they pick the page from a
+ * lightweight projection and hydrate just the chosen recipes. An out-of-range page clamps to
+ * the last page instead of 404ing.
  */
 export async function listRecipesPage(
   ownerId: string,
   query: LibraryQuery,
 ): Promise<RecipeLibraryPage> {
-  const all = await listRecipes(ownerId, query);
-  const total = all.length;
-  const pageSize = query.pageSize;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(Math.max(1, query.page), pageCount);
-  const start = (page - 1) * pageSize;
-
-  return {
-    items: all.slice(start, start + pageSize),
-    page,
-    pageSize,
-    total,
-    pageCount,
+  const access = await accessibleCategoryContextForUser(ownerId);
+  const where: Prisma.RecipeWhereInput = {
+    AND: buildLibraryConditions(ownerId, query, access),
   };
+  const pageSize = query.pageSize;
+  const requestedPage = Math.max(1, query.page);
+  const requestedStart = (requestedPage - 1) * pageSize;
+
+  if (query.outcome === "all" && (query.sort === "newest" || query.sort === "favorites")) {
+    const orderBy: Prisma.RecipeOrderByWithRelationInput[] =
+      query.sort === "favorites"
+        ? [{ isFavorite: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+        : [{ createdAt: "desc" }, { id: "desc" }];
+
+    const [total, requestedRows] = await Promise.all([
+      prisma.recipe.count({ where }),
+      prisma.recipe.findMany({
+        where,
+        select: listSelect,
+        orderBy,
+        skip: requestedStart,
+        take: pageSize,
+      }),
+    ]);
+
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(requestedPage, pageCount);
+    const rows =
+      page === requestedPage
+        ? requestedRows
+        : await prisma.recipe.findMany({
+            where,
+            select: listSelect,
+            orderBy,
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          });
+
+    return { items: rows.map(toSummary), page, pageSize, total, pageCount };
+  }
+
+  const candidates = await prisma.recipe.findMany({
+    where,
+    select: libraryCandidateSelect,
+  });
+  const sortable = candidates
+    .map((row) => {
+      const latest = row.cookingAttempts[0] ?? null;
+      return {
+        id: row.id,
+        title: row.title,
+        isFavorite: row.isFavorite,
+        createdAt: row.createdAt.toISOString(),
+        attemptCount: row._count.cookingAttempts,
+        latestOutcome: latest?.outcome ?? null,
+        latestCookedAt: latest?.cookedAt.toISOString() ?? null,
+      };
+    })
+    .filter((row) =>
+      matchesOutcomeFilter(
+        { attemptCount: row.attemptCount, latestOutcome: row.latestOutcome },
+        query.outcome,
+      ),
+    );
+
+  const sorted = sortSummaries(sortable, query.sort);
+  const total = sorted.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  const start = (page - 1) * pageSize;
+  const pageKeys = sorted.slice(start, start + pageSize);
+
+  if (pageKeys.length === 0) {
+    return { items: [], page, pageSize, total, pageCount };
+  }
+
+  const rows = await prisma.recipe.findMany({
+    where: { id: { in: pageKeys.map((key) => key.id) } },
+    select: listSelect,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const items = pageKeys.flatMap((key) => {
+    const row = byId.get(key.id);
+    return row ? [toSummary(row)] : [];
+  });
+
+  return { items, page, pageSize, total, pageCount };
 }
 
-function sortSummaries(recipes: RecipeSummaryDto[], sort: LibraryQuery["sort"]): RecipeSummaryDto[] {
+type SortableSummary = {
+  id: string;
+  title: string;
+  isFavorite: boolean;
+  createdAt: string;
+  latestCookedAt: string | null;
+};
+
+function sortSummaries<T extends SortableSummary>(
+  recipes: T[],
+  sort: LibraryQuery["sort"],
+): T[] {
   const sorted = [...recipes];
 
   switch (sort) {

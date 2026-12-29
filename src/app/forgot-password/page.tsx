@@ -30,7 +30,7 @@ export default async function ForgotPasswordPage() {
       <p className="mt-5 text-center text-sm text-muted">
         <Link
           href="/login"
-          className="font-medium text-accent underline-offset-2 hover:underline"
+          className="font-medium text-accent underline underline-offset-2"
         >
           {he.forgotPassword.backToLogin}
         </Link>

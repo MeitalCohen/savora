@@ -158,7 +158,7 @@ export default async function AdminAiUsagePage() {
                       {event.importId ? (
                         <Link
                           href={`/import/conversation/${event.importId}`}
-                          className="text-accent underline-offset-2 hover:underline"
+                          className="text-accent underline underline-offset-2"
                         >
                           {he.admin.aiUsage.openImport}
                         </Link>

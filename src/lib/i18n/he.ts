@@ -236,6 +236,7 @@ export const he = {
     readOnlyNotice: "מצב לא מקוון — אפשר לקרוא את המתכונים. שינויים יתאפשרו כשיחזור החיבור.",
     libraryTitle: "המתכונים שלי",
     foldersTitle: "תיקיות",
+    searchPanelTitle: "חיפוש וסינון",
     searchLabel: "חיפוש",
     searchPlaceholder: "חיפוש לפי שם, מצרך או תיקייה…",
     searchSubmit: "חיפוש",
@@ -269,6 +270,7 @@ export const he = {
   library: {
     title: "המתכונים שלי",
     count: (n: number) => (n === 1 ? "מתכון אחד" : `${n} מתכונים`),
+    searchPanelTitle: "חיפוש וסינון",
     searchLabel: "חיפוש",
     searchPlaceholder: "חיפוש לפי שם, מצרך או תיקייה…",
     pageSizeLabel: "מתכונים בעמוד",
@@ -279,6 +281,7 @@ export const he = {
     allCategories: "כל התיקיות",
     uncategorized: "ללא תיקייה",
     newInCategory: "מתכון חדש בתיקייה",
+    newShort: "חדש",
     categoryEmptyTitle: "עוד אין מתכונים בתיקייה הזאת",
     categoryEmptyBody:
       "אפשר להוסיף מתכון חדש ישירות לתיקייה, או להעביר לכאן מתכון קיים מתוך עמוד העריכה שלו.",
@@ -1267,6 +1270,7 @@ export const he = {
       subtitle:
         "כל הפעולות החשובות במערכת — כניסות, מתכונים, ייבואים, רשימות קניות, טלגרם וניהול משתמשים.",
       filters: {
+        title: "סינון פעילות",
         user: "משתמש",
         allUsers: "כל המשתמשים",
         action: "פעולה",
@@ -1366,6 +1370,7 @@ export const he = {
         resolved: "טופלו",
       },
       filters: {
+        title: "סינון פניות",
         status: "סטטוס",
         allStatuses: "כל הסטטוסים",
         category: "סוג",
@@ -1582,6 +1587,7 @@ export const he = {
     loading: "טוען…",
     collapse: "כיווץ",
     expand: "הרחבה",
+    filterActive: "סינון פעיל",
     showMore: "הצג עוד",
     showLess: "הצג פחות",
   },

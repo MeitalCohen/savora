@@ -8,7 +8,13 @@ import {
 } from "@/server/categories/service";
 import { prisma } from "@/server/db";
 
-import { parseLibraryQuery, parseRecipeFormData, type RecipeFormValues } from "./schema";
+import {
+  OUTCOME_FILTERS,
+  SORT_OPTIONS,
+  parseLibraryQuery,
+  parseRecipeFormData,
+  type RecipeFormValues,
+} from "./schema";
 import {
   addCookingAttempt,
   createRecipe,
@@ -300,6 +306,58 @@ describe("listRecipesPage", () => {
     const ownerId = await createUser("meital");
     const page = await listRecipesPage(ownerId, libraryQuery({ page: 4, pageSize: 24 }));
     expect(page).toMatchObject({ items: [], page: 1, pageSize: 24, total: 0, pageCount: 1 });
+  });
+
+  it("matches the full list for every sort, outcome filter, and page", async () => {
+    const ownerId = await createUser("meital");
+    const titles = ["ג", "א", "ד", "ב"];
+    const ids: string[] = [];
+    for (const [index, title] of titles.entries()) {
+      const id = await createRecipe(ownerId, recipeValues({ fields: { title } }));
+      ids.push(id);
+      // Explicit timestamps keep newest/favorites ordering deterministic.
+      await prisma.recipe.update({
+        where: { id },
+        data: { createdAt: new Date(Date.UTC(2026, 0, index + 1)) },
+      });
+    }
+    await setRecipeFavorite(ownerId, ids[1], true);
+    await addCookingAttempt(
+      ownerId,
+      ids[0],
+      { outcome: "SUCCESSFUL", rating: "", cookedAt: "", notes: "", changesMade: "" },
+      new Date("2026-02-01T12:00:00Z"),
+    );
+    await addCookingAttempt(
+      ownerId,
+      ids[2],
+      { outcome: "UNSUCCESSFUL", rating: "", cookedAt: "", notes: "", changesMade: "" },
+      new Date("2026-02-02T12:00:00Z"),
+    );
+
+    for (const sort of SORT_OPTIONS) {
+      for (const outcome of OUTCOME_FILTERS) {
+        const full = await listRecipes(ownerId, libraryQuery({ sort, outcome }));
+        const pageSize = 2;
+
+        for (const requestedPage of [1, 2, 99]) {
+          const page = await listRecipesPage(
+            ownerId,
+            libraryQuery({ sort, outcome, page: requestedPage, pageSize }),
+          );
+          const expectedPageCount = Math.max(1, Math.ceil(full.length / pageSize));
+          const expectedPage = Math.min(requestedPage, expectedPageCount);
+          const start = (expectedPage - 1) * pageSize;
+
+          expect(page.total).toBe(full.length);
+          expect(page.pageCount).toBe(expectedPageCount);
+          expect(page.page).toBe(expectedPage);
+          expect(page.items.map((recipe) => recipe.id)).toEqual(
+            full.slice(start, start + pageSize).map((recipe) => recipe.id),
+          );
+        }
+      }
+    }
   });
 });
 

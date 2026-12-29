@@ -69,7 +69,7 @@ export function ActivityList({
                     {item.actor ? (
                       <Link
                         href={`/admin/users/${item.actor.id}`}
-                        className="text-sm font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                        className="text-sm font-medium text-ink underline underline-offset-2 hover:text-accent"
                       >
                         {item.actor.displayName}
                       </Link>
@@ -83,7 +83,7 @@ export function ActivityList({
                     targetHref ? (
                       <Link
                         href={targetHref}
-                        className="break-words text-sm text-ink underline-offset-2 hover:text-accent hover:underline"
+                        className="break-words text-sm text-ink underline underline-offset-2 hover:text-accent"
                       >
                         {item.targetLabel}
                       </Link>

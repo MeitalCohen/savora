@@ -110,7 +110,10 @@ export default async function RecipePage({
       <div>
         {/* Plain anchor: a recipe opened from a bot link must always be able to return home,
             including in in-app browsers where the client router can get stuck. */}
-        <a href="/" className="text-sm text-muted hover:text-accent">
+        <a
+          href="/"
+          className="text-sm text-muted underline underline-offset-2 hover:text-accent"
+        >
           {he.recipe.backToLibrary}
         </a>
       </div>
@@ -123,7 +126,7 @@ export default async function RecipePage({
             {recipe.category ? (
               <Link
                 href={`/?category=${recipe.category.id}`}
-                className="chip border"
+                className="chip border underline underline-offset-2"
                 style={
                   categoryTag
                     ? {
@@ -376,7 +379,7 @@ export default async function RecipePage({
                     target="_blank"
                     rel="noreferrer noopener"
                     dir="ltr"
-                    className="max-w-full truncate text-accent underline-offset-2 hover:underline"
+                    className="max-w-full truncate text-accent underline underline-offset-2"
                   >
                     {source.sourceUrl}
                   </a>

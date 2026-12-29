@@ -45,7 +45,7 @@ export function LoginForm({ next }: { next?: string }) {
           </label>
           <Link
             href="/forgot-password"
-            className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+            className="text-xs font-medium text-accent underline underline-offset-2"
           >
             {he.login.forgotPassword}
           </Link>

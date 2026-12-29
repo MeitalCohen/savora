@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { CollapsibleSearchPanel } from "@/components/collapsible-search-panel";
 import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
 import { RecipeSourceTag } from "@/components/recipe-source-tag";
 import { ALL_CATEGORIES_FILTER, UNCATEGORIZED_FILTER } from "@/lib/categories";
@@ -271,93 +272,93 @@ function OfflineLibrary({
         </OfflineLink>
       </header>
 
-      <form
-        className="card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          apply({ ...draft, q: draft.q.trim() });
-        }}
+      <CollapsibleSearchPanel
+        id="offline-library"
+        title={he.offline.searchPanelTitle}
+        active={hasFilters}
       >
-        <div className="min-w-0 flex-1 sm:min-w-48">
-          <label className="label" htmlFor="offline-q">
-            {he.offline.searchLabel}
-          </label>
-          <input
-            id="offline-q"
-            name="q"
-            type="search"
-            className="field"
-            value={draft.q}
-            onChange={(event) => setDraft({ ...draft, q: event.target.value })}
-            placeholder={he.offline.searchPlaceholder}
-            maxLength={200}
-          />
-        </div>
+        <form
+          className="flex flex-col gap-3 border-t border-line px-4 py-4 sm:flex-row sm:flex-wrap sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply({ ...draft, q: draft.q.trim() });
+          }}
+        >
+          <div className="min-w-0 flex-1 sm:min-w-48">
+            <label className="label" htmlFor="offline-q">
+              {he.offline.searchLabel}
+            </label>
+            <input
+              id="offline-q"
+              name="q"
+              type="search"
+              className="field"
+              value={draft.q}
+              onChange={(event) => setDraft({ ...draft, q: event.target.value })}
+              placeholder={he.offline.searchPlaceholder}
+              maxLength={200}
+            />
+          </div>
 
-        <div>
-          <label className="label" htmlFor="offline-category">
-            {he.offline.categoryLabel}
-          </label>
-          <select
-            id="offline-category"
-            name="category"
-            className="field"
-            value={draft.category}
-            onChange={(event) => {
-              const next = { ...draft, category: event.target.value };
-              apply(next);
-            }}
-          >
-            <option value={ALL_CATEGORIES_FILTER}>{he.offline.allCategories}</option>
-            <option value={UNCATEGORIZED_FILTER}>{he.offline.uncategorized}</option>
-            {snapshot.categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.isShared
-                  ? `${category.label} — ${
-                      category.sharedBy
-                        ? he.offline.sharedBy(category.sharedBy)
-                        : he.categories.sharedBadge
-                    }`
-                  : category.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <label className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-paper px-3 text-sm text-ink sm:min-h-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-2">
-          <input
-            type="checkbox"
-            name="favorites"
-            value="1"
-            checked={draft.favorites}
-            onChange={(event) => {
-              const next = { ...draft, favorites: event.target.checked };
-              apply(next);
-            }}
-            className="size-4 accent-accent"
-          />
-          <span>
-            <span aria-hidden="true">★</span> {he.offline.onlyFavorites}
-          </span>
-        </label>
-
-        <div className="flex items-center gap-2">
-          <button type="submit" className="btn-primary flex-1 sm:flex-none">
-            {he.offline.searchSubmit}
-          </button>
-          {hasFilters ? (
-            <button
-              type="button"
-              className="btn-ghost flex-1 sm:flex-none"
-              onClick={() =>
-                apply({ q: "", category: ALL_CATEGORIES_FILTER, favorites: false })
-              }
+          <div>
+            <label className="label" htmlFor="offline-category">
+              {he.offline.categoryLabel}
+            </label>
+            <select
+              id="offline-category"
+              name="category"
+              className="field"
+              value={draft.category}
+              onChange={(event) => {
+                const next = { ...draft, category: event.target.value };
+                apply(next);
+              }}
             >
-              {he.offline.clearSearch}
+              <option value={ALL_CATEGORIES_FILTER}>{he.offline.allCategories}</option>
+              <option value={UNCATEGORIZED_FILTER}>{he.offline.uncategorized}</option>
+              {snapshot.categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-paper px-3 text-sm text-ink sm:min-h-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-2">
+            <input
+              type="checkbox"
+              name="favorites"
+              value="1"
+              checked={draft.favorites}
+              onChange={(event) => {
+                const next = { ...draft, favorites: event.target.checked };
+                apply(next);
+              }}
+              className="size-4 accent-accent"
+            />
+            <span>
+              <span aria-hidden="true">★</span> {he.offline.onlyFavorites}
+            </span>
+          </label>
+
+          <div className="flex items-center gap-2">
+            <button type="submit" className="btn-primary flex-1 sm:flex-none">
+              {he.offline.searchSubmit}
             </button>
-          ) : null}
-        </div>
-      </form>
+            {hasFilters ? (
+              <button
+                type="button"
+                className="btn-ghost flex-1 sm:flex-none"
+                onClick={() =>
+                  apply({ q: "", category: ALL_CATEGORIES_FILTER, favorites: false })
+                }
+              >
+                {he.offline.clearSearch}
+              </button>
+            ) : null}
+          </div>
+        </form>
+      </CollapsibleSearchPanel>
 
       {recipes.length > 0 ? (
         <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -406,7 +407,7 @@ function OfflineRecipeCard({
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
           <OfflineLink href={recipeHref} navigate={navigate} className="min-w-0 flex-1">
-            <h2 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink hover:text-accent">
+            <h2 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink underline underline-offset-2 hover:text-accent">
               {recipe.title}
             </h2>
           </OfflineLink>
@@ -423,7 +424,7 @@ function OfflineRecipeCard({
                   favorites: false,
                 })}
                 navigate={navigate}
-                className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none transition-colors hover:brightness-95"
+                className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none underline underline-offset-2 transition-colors hover:brightness-95"
                 style={
                   folderColor
                     ? {
@@ -448,7 +449,7 @@ function OfflineRecipeCard({
 
         {recipe.description ? (
           <OfflineLink href={recipeHref} navigate={navigate} className="block">
-            <p className="line-clamp-2 text-xs leading-snug text-muted">
+            <p className="line-clamp-2 text-xs leading-snug text-muted underline underline-offset-2">
               {recipe.description}
             </p>
           </OfflineLink>
@@ -600,7 +601,7 @@ function OfflineRecipeDetail({
         <OfflineLink
           href="/"
           navigate={navigate}
-          className="text-sm text-muted hover:text-accent"
+          className="text-sm text-muted underline underline-offset-2 hover:text-accent"
         >
           {he.offline.backToLibrary}
         </OfflineLink>

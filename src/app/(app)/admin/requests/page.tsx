@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { CollapsePanel } from "@/components/collapse-panel";
+import { CollapsibleSearchPanel } from "@/components/collapsible-search-panel";
 import { CollapsibleText } from "@/components/collapsible-text";
 import {
   IssueReportCategoryChip,
@@ -16,6 +18,7 @@ import type { IssueReportStatus } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 import { endOfZonedDay, formatDateTime, startOfZonedDay } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import { isSearchPanelCollapsed, searchPanelCookieName } from "@/lib/search-panel";
 import { listAdminUsers } from "@/server/admin/service";
 import { requireAdmin } from "@/server/auth/current-user";
 import {
@@ -53,6 +56,16 @@ function isHttpUrl(value: string): boolean {
 export default async function AdminRequestsPage({ searchParams }: { searchParams: SearchParams }) {
   await requireAdmin();
   const query = parseIssueReportQuery(await searchParams);
+
+  const hasFilters =
+    query.status !== "all" ||
+    query.category !== "all" ||
+    Boolean(query.userId) ||
+    Boolean(query.from) ||
+    Boolean(query.to);
+  const searchPanelOpen = !isSearchPanelCollapsed(
+    (await cookies()).get(searchPanelCookieName("admin-requests"))?.value,
+  );
 
   const [reports, users] = await Promise.all([
     listIssueReports({
@@ -137,94 +150,101 @@ export default async function AdminRequestsPage({ searchParams }: { searchParams
       </ul>
 
       {/* Keyed by the active query: uncontrolled inputs must remount on navigation. */}
-      <form
-        key={`${query.status}|${query.category}|${query.userId}|${query.from}|${query.to}|${query.pageSize}`}
-        method="get"
-        className="card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end"
+      <CollapsibleSearchPanel
+        id="admin-requests"
+        title={he.admin.requests.filters.title}
+        defaultOpen={searchPanelOpen}
+        active={hasFilters}
       >
-        <div>
-          <label className="label" htmlFor="status">
-            {he.admin.requests.filters.status}
-          </label>
-          <select id="status" name="status" className="field" defaultValue={query.status}>
-            <option value="all">{he.admin.requests.filters.allStatuses}</option>
-            {ISSUE_REPORT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {he.admin.requests.status[status]}
-              </option>
-            ))}
-          </select>
-        </div>
+        <form
+          key={`${query.status}|${query.category}|${query.userId}|${query.from}|${query.to}|${query.pageSize}`}
+          method="get"
+          className="flex flex-col gap-3 border-t border-line px-4 py-4 sm:flex-row sm:flex-wrap sm:items-end"
+        >
+          <div>
+            <label className="label" htmlFor="status">
+              {he.admin.requests.filters.status}
+            </label>
+            <select id="status" name="status" className="field" defaultValue={query.status}>
+              <option value="all">{he.admin.requests.filters.allStatuses}</option>
+              {ISSUE_REPORT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {he.admin.requests.status[status]}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label className="label" htmlFor="category">
-            {he.admin.requests.filters.category}
-          </label>
-          <select id="category" name="category" className="field" defaultValue={query.category}>
-            <option value="all">{he.admin.requests.filters.allCategories}</option>
-            {ISSUE_REPORT_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {he.admin.requests.category[category]}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div>
+            <label className="label" htmlFor="category">
+              {he.admin.requests.filters.category}
+            </label>
+            <select id="category" name="category" className="field" defaultValue={query.category}>
+              <option value="all">{he.admin.requests.filters.allCategories}</option>
+              {ISSUE_REPORT_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {he.admin.requests.category[category]}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="min-w-0 flex-1 sm:min-w-48">
-          <label className="label" htmlFor="userId">
-            {he.admin.requests.filters.user}
-          </label>
-          <select id="userId" name="userId" className="field" defaultValue={query.userId}>
-            <option value="">{he.admin.requests.filters.allUsers}</option>
-            {users.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.displayName} (@{user.username})
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className="min-w-0 flex-1 sm:min-w-48">
+            <label className="label" htmlFor="userId">
+              {he.admin.requests.filters.user}
+            </label>
+            <select id="userId" name="userId" className="field" defaultValue={query.userId}>
+              <option value="">{he.admin.requests.filters.allUsers}</option>
+              {users.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.displayName} (@{user.username})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label className="label" htmlFor="from">
-            {he.admin.requests.filters.from}
-          </label>
-          <input id="from" name="from" type="date" className="field" defaultValue={query.from} />
-        </div>
+          <div>
+            <label className="label" htmlFor="from">
+              {he.admin.requests.filters.from}
+            </label>
+            <input id="from" name="from" type="date" className="field" defaultValue={query.from} />
+          </div>
 
-        <div>
-          <label className="label" htmlFor="to">
-            {he.admin.requests.filters.to}
-          </label>
-          <input id="to" name="to" type="date" className="field" defaultValue={query.to} />
-        </div>
+          <div>
+            <label className="label" htmlFor="to">
+              {he.admin.requests.filters.to}
+            </label>
+            <input id="to" name="to" type="date" className="field" defaultValue={query.to} />
+          </div>
 
-        <div>
-          <label className="label" htmlFor="pageSize">
-            {he.admin.requests.filters.pageSize}
-          </label>
-          <select
-            id="pageSize"
-            name="pageSize"
-            className="field"
-            defaultValue={String(query.pageSize)}
-          >
-            {ISSUE_REPORT_PAGE_SIZES.map((size) => (
-              <option key={size} value={String(size)}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div>
+            <label className="label" htmlFor="pageSize">
+              {he.admin.requests.filters.pageSize}
+            </label>
+            <select
+              id="pageSize"
+              name="pageSize"
+              className="field"
+              defaultValue={String(query.pageSize)}
+            >
+              {ISSUE_REPORT_PAGE_SIZES.map((size) => (
+                <option key={size} value={String(size)}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <button type="submit" className="btn-primary">
-            {he.admin.requests.filters.apply}
-          </button>
-          <Link href="/admin/requests" className="btn-ghost">
-            {he.admin.requests.filters.clear}
-          </Link>
-        </div>
-      </form>
+          <div className="flex items-center gap-2">
+            <button type="submit" className="btn-primary">
+              {he.admin.requests.filters.apply}
+            </button>
+            <Link href="/admin/requests" className="btn-ghost">
+              {he.admin.requests.filters.clear}
+            </Link>
+          </div>
+        </form>
+      </CollapsibleSearchPanel>
 
       {reports.items.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
@@ -278,7 +298,7 @@ function RequestCard({ report }: { report: IssueReportItemDto }) {
               {report.reporter ? (
                 <Link
                   href={`/admin/users/${report.reporter.id}`}
-                  className="text-sm font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                  className="text-sm font-medium text-ink underline underline-offset-2 hover:text-accent"
                 >
                   {report.reporter.displayName} (@{report.reporter.username})
                 </Link>
@@ -317,7 +337,7 @@ function RequestCard({ report }: { report: IssueReportItemDto }) {
                     target="_blank"
                     rel="noreferrer noopener"
                     dir="ltr"
-                    className="text-accent underline-offset-2 hover:underline"
+                    className="text-accent underline underline-offset-2"
                   >
                     {report.pageUrl}
                   </a>

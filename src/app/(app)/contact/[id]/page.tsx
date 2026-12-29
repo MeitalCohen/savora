@@ -35,7 +35,10 @@ export default async function ContactRequestPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/contact" className="text-muted hover:text-accent">
+        <Link
+          href="/contact"
+          className="text-muted underline underline-offset-2 hover:text-accent"
+        >
           {he.contact.backToRequests}
         </Link>
         <IssueReportStatusChip status={report.status} />

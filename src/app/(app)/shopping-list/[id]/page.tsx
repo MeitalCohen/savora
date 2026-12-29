@@ -61,7 +61,10 @@ export default async function ShoppingListPage({
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link href="/shopping-list" className="text-sm text-muted hover:text-accent">
+          <Link
+            href="/shopping-list"
+            className="text-sm text-muted underline underline-offset-2 hover:text-accent"
+          >
             {he.shoppingList.backToLists}
           </Link>
 
@@ -201,7 +204,7 @@ export default async function ShoppingListPage({
                     {group.recipeId ? (
                       <Link
                         href={`/recipes/${group.recipeId}`}
-                        className="underline-offset-2 hover:text-accent hover:underline"
+                        className="underline underline-offset-2 hover:text-accent"
                       >
                         {group.recipeTitle}
                       </Link>

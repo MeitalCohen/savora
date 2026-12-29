@@ -77,7 +77,7 @@ export function RecipeCard({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
             <Link href={`/recipes/${recipe.id}`} className="min-w-0 flex-1">
-              <h3 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink group-hover:text-accent">
+              <h3 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink underline underline-offset-2 group-hover:text-accent">
                 {recipe.title}
               </h3>
             </Link>
@@ -89,7 +89,7 @@ export function RecipeCard({
               {recipe.category ? (
                 <Link
                   href={`/?category=${recipe.category.id}`}
-                  className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none transition-colors hover:brightness-95"
+                  className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none underline underline-offset-2 transition-colors hover:brightness-95"
                   style={
                     folderColor
                       ? {
@@ -122,7 +122,7 @@ export function RecipeCard({
 
           {recipe.description ? (
             <Link href={`/recipes/${recipe.id}`} className="block">
-              <p className="line-clamp-2 text-xs leading-snug text-muted">
+              <p className="line-clamp-2 text-xs leading-snug text-muted underline underline-offset-2">
                 {recipe.description}
               </p>
             </Link>

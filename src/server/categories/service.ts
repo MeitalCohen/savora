@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import {
   categorySelectLabel,
   descendantCategoryIds,
@@ -392,15 +394,16 @@ export type ShareCategoryResult =
 export async function sharedCategoryIdsForUser(userId: string): Promise<Set<string>> {
   const shares = await prisma.categoryShare.findMany({
     where: { userId },
-    select: { categoryId: true, includeSubfolders: true },
+    select: {
+      categoryId: true,
+      includeSubfolders: true,
+      // The owner id arrives with the share, so the share root lookup is not a separate round trip.
+      category: { select: { ownerId: true } },
+    },
   });
   if (shares.length === 0) return new Set();
 
-  const rootRows = await prisma.recipeCategory.findMany({
-    where: { id: { in: shares.map((share) => share.categoryId) } },
-    select: { id: true, name: true, parentId: true, ownerId: true },
-  });
-  const ownerIds = [...new Set(rootRows.map((row) => row.ownerId))];
+  const ownerIds = [...new Set(shares.map((share) => share.category.ownerId))];
   const ownerCategories = await prisma.recipeCategory.findMany({
     where: { ownerId: { in: ownerIds } },
     select: { id: true, name: true, parentId: true },
@@ -427,6 +430,68 @@ export async function accessibleCategoryIdsForUser(userId: string): Promise<Set<
   return ids;
 }
 
+type CategoryTreeRow = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  ownerId: string;
+};
+
+type SharedCategoryTreeRow = CategoryTreeRow & {
+  owner: { displayName: string };
+};
+
+type CategoryAccessData = {
+  own: CategoryTreeRow[];
+  shares: Array<{ categoryId: string; includeSubfolders: boolean; ownerId: string }>;
+  sharedRows: SharedCategoryTreeRow[];
+};
+
+/**
+ * Folder-access context shared by the library query and the folder dropdown in the same render.
+ * Memoized per request (React `cache`) so the own-folder/share lookups happen once instead of
+ * once per caller.
+ */
+const loadCategoryAccess = cache(async (userId: string): Promise<CategoryAccessData> => {
+  const [own, shares] = await Promise.all([
+    prisma.recipeCategory.findMany({
+      where: { ownerId: userId },
+      select: { id: true, name: true, parentId: true, ownerId: true },
+    }),
+    prisma.categoryShare.findMany({
+      where: { userId },
+      select: {
+        categoryId: true,
+        includeSubfolders: true,
+        // The owner id arrives with the share, so the share root lookup is not a separate round trip.
+        category: { select: { ownerId: true } },
+      },
+    }),
+  ]);
+
+  const normalizedShares = shares.map((share) => ({
+    categoryId: share.categoryId,
+    includeSubfolders: share.includeSubfolders,
+    ownerId: share.category.ownerId,
+  }));
+  const ownerIds = [...new Set(normalizedShares.map((share) => share.ownerId))];
+  const sharedRows =
+    ownerIds.length === 0
+      ? []
+      : await prisma.recipeCategory.findMany({
+          where: { ownerId: { in: ownerIds } },
+          select: {
+            id: true,
+            name: true,
+            parentId: true,
+            ownerId: true,
+            owner: { select: { displayName: true } },
+          },
+        });
+
+  return { own, shares: normalizedShares, sharedRows };
+});
+
 /**
  * Access + hierarchy context for the library. Returns the accessible folder ids and the
  * category rows of every owner involved, so descendant filters can be resolved.
@@ -435,27 +500,10 @@ export async function accessibleCategoryContextForUser(userId: string): Promise<
   ids: Set<string>;
   rows: Array<{ id: string; name: string; parentId: string | null; ownerId: string }>;
 }> {
-  const own = await prisma.recipeCategory.findMany({
-    where: { ownerId: userId },
-    select: { id: true, name: true, parentId: true, ownerId: true },
-  });
-  const shares = await prisma.categoryShare.findMany({
-    where: { userId },
-    select: { categoryId: true, includeSubfolders: true },
-  });
+  const { own, shares, sharedRows } = await loadCategoryAccess(userId);
   if (shares.length === 0) {
     return { ids: new Set(own.map((row) => row.id)), rows: own };
   }
-
-  const rootRows = await prisma.recipeCategory.findMany({
-    where: { id: { in: shares.map((share) => share.categoryId) } },
-    select: { id: true, name: true, parentId: true, ownerId: true },
-  });
-  const ownerIds = [...new Set(rootRows.map((row) => row.ownerId))];
-  const sharedRows = await prisma.recipeCategory.findMany({
-    where: { ownerId: { in: ownerIds } },
-    select: { id: true, name: true, parentId: true, ownerId: true },
-  });
 
   const ids = new Set(own.map((row) => row.id));
   for (const share of shares) {
@@ -488,15 +536,15 @@ export async function listSharedCategories(userId: string): Promise<SharedCatego
   const shares = await prisma.categoryShare.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
-    select: { categoryId: true, includeSubfolders: true },
+    select: {
+      categoryId: true,
+      includeSubfolders: true,
+      category: { select: { ownerId: true } },
+    },
   });
   if (shares.length === 0) return [];
 
-  const rootRows = await prisma.recipeCategory.findMany({
-    where: { id: { in: shares.map((share) => share.categoryId) } },
-    select: { ownerId: true },
-  });
-  const ownerIds = [...new Set(rootRows.map((row) => row.ownerId))];
+  const ownerIds = [...new Set(shares.map((share) => share.category.ownerId))];
   const ownerCategories = await prisma.recipeCategory.findMany({
     where: { ownerId: { in: ownerIds } },
     select: {
@@ -584,12 +632,15 @@ export async function listSharedCategories(userId: string): Promise<SharedCatego
   return result.sort((a, b) => a.name.localeCompare(b.name, "he"));
 }
 
-/** Combined, pre-indented folder options for selects: own folders first, then shared ones. */
+/**
+ * Combined, pre-indented folder options for selects: own folders first, then shared ones.
+ *
+ * This intentionally reads only the folder names and owner labels — the recipe counts that
+ * `listCategories`/`listSharedCategories` compute are not needed by a dropdown, and skipping
+ * them removes several aggregate queries from every library page load.
+ */
 export async function listCategoryOptions(userId: string): Promise<CategorySelectOption[]> {
-  const [own, shared] = await Promise.all([
-    listCategories(userId),
-    listSharedCategories(userId),
-  ]);
+  const { own, shares, sharedRows } = await loadCategoryAccess(userId);
 
   const ownOptions = flattenCategoryTree(own).map((category) => ({
     id: category.id,
@@ -600,7 +651,19 @@ export async function listCategoryOptions(userId: string): Promise<CategorySelec
     sharedBy: null,
   }));
 
-  const sharedOptions = flattenCategoryTree(shared).map((category) => ({
+  if (shares.length === 0) return ownOptions;
+
+  const included = new Set<string>();
+  for (const share of shares) {
+    included.add(share.categoryId);
+    if (share.includeSubfolders) {
+      for (const id of descendantCategoryIds(sharedRows, share.categoryId)) included.add(id);
+    }
+  }
+
+  const sharedOptions = flattenCategoryTree(
+    sharedRows.filter((row) => included.has(row.id)),
+  ).map((category) => ({
     id: category.id,
     name: category.name,
     parentId: category.parentId,

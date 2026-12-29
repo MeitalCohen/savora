@@ -24,13 +24,14 @@ import { UserAvatar } from "./user-avatar";
  * recipes that the bot imported in the background while this tab was open.
  */
 export function AppHeader({
-  openShoppingItems,
+  shoppingBadge,
   isAdmin,
   avatar,
   displayName,
   username,
 }: {
-  openShoppingItems: number;
+  /** Server-rendered shopping-list count; streams in via Suspense instead of blocking the shell. */
+  shoppingBadge?: ReactNode;
   isAdmin: boolean;
   avatar: string | null;
   displayName: string;
@@ -66,14 +67,14 @@ export function AppHeader({
     };
   }, [accountOpen]);
 
-  const links: Array<{ href: string; label: string; icon: ReactNode; badge?: number }> = [
+  const links: Array<{ href: string; label: string; icon: ReactNode; badge?: ReactNode }> = [
     { href: "/", label: he.nav.library, icon: <HomeIcon className="size-5" /> },
     { href: "/folders", label: he.nav.categories, icon: <FolderIcon className="size-5" /> },
     {
       href: "/shopping-list",
       label: he.nav.shoppingList,
       icon: <CartIcon className="size-5" />,
-      badge: openShoppingItems,
+      badge: shoppingBadge,
     },
   ];
 
@@ -236,11 +237,7 @@ export function AppHeader({
             {links.map((link) => (
               <a key={link.href} href={link.href} className="btn-ghost px-3">
                 {link.label}
-                {link.badge && link.badge > 0 ? (
-                  <span className="chip bg-accent-soft px-2 text-xs tabular-nums text-accent">
-                    {link.badge}
-                  </span>
-                ) : null}
+                {link.badge}
               </a>
             ))}
             <a href="/recipes/new" className="btn-primary ms-1">
@@ -265,11 +262,7 @@ export function AppHeader({
               >
                 <span className="text-muted">{link.icon}</span>
                 <span className="min-w-0 flex-1 truncate">{link.label}</span>
-                {link.badge && link.badge > 0 ? (
-                  <span className="chip bg-accent-soft px-2 text-xs tabular-nums text-accent">
-                    {link.badge}
-                  </span>
-                ) : null}
+                {link.badge}
               </a>
             ))}
 

@@ -67,7 +67,7 @@ export default async function ShoppingListsPage({ searchParams }: { searchParams
             <li key={list.id} className="card flex flex-col gap-3 p-4">
               <div className="flex items-start gap-2">
                 <Link href={`/shopping-list/${list.id}`} className="min-w-0 flex-1">
-                  <h2 className="text-base font-semibold leading-snug text-ink underline-offset-2 hover:text-accent hover:underline">
+                  <h2 className="text-base font-semibold leading-snug text-ink underline underline-offset-2 hover:text-accent">
                     {list.name}
                   </h2>
                   <p className="mt-1 text-sm text-muted">

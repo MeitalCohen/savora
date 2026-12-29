@@ -80,7 +80,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                     <div className="flex flex-col gap-0.5">
                       <Link
                         href={`/admin/users/${user.id}`}
-                        className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                        className="font-medium text-ink underline underline-offset-2 hover:text-accent"
                       >
                         {user.displayName}
                       </Link>

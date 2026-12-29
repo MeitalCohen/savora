@@ -1,14 +1,15 @@
+import { Suspense } from "react";
+
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
 import { OfflineSupport } from "@/components/offline-support";
+import { ShoppingBadge } from "@/components/shopping-badge";
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
-import { countOpenShoppingListItems } from "@/server/shopping-list/service";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const openShoppingItems = await countOpenShoppingListItems(user.id);
 
   return (
     <div className="flex min-h-full flex-col">
@@ -20,7 +21,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </a>
 
       <AppHeader
-        openShoppingItems={openShoppingItems}
+        shoppingBadge={
+          <Suspense fallback={null}>
+            <ShoppingBadge ownerId={user.id} />
+          </Suspense>
+        }
         isAdmin={user.isAdmin}
         avatar={user.avatar}
         displayName={user.displayName}
@@ -37,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <span>{he.app.tagline}</span>
         <Link
           href="/contact"
-          className="font-medium text-accent underline-offset-2 hover:underline"
+          className="font-medium text-accent underline underline-offset-2"
         >
           {he.contact.nav}
         </Link>

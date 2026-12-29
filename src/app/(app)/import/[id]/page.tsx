@@ -37,7 +37,7 @@ export default async function ImportJobPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/" className="text-muted hover:text-accent">
+        <Link href="/" className="text-muted underline underline-offset-2 hover:text-accent">
           {he.recipe.backToLibrary}
         </Link>
         <ImportStatusChip status={job.status} />

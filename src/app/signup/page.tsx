@@ -64,7 +64,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
         {he.signup.haveAccount}{" "}
         <Link
           href={loginHref}
-          className="font-medium text-accent underline-offset-2 hover:underline"
+          className="font-medium text-accent underline underline-offset-2"
         >
           {he.signup.loginLink}
         </Link>

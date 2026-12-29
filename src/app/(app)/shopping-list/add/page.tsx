@@ -33,7 +33,10 @@ export default async function AddRecipesToShoppingListPage({
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
-        <Link href="/" className="w-fit text-sm text-muted hover:text-accent">
+        <Link
+          href="/"
+          className="w-fit text-sm text-muted underline underline-offset-2 hover:text-accent"
+        >
           {he.shoppingList.addPageBack}
         </Link>
         <h1 className="text-2xl font-semibold text-ink">{he.shoppingList.addPageTitle}</h1>
@@ -71,7 +74,7 @@ export default async function AddRecipesToShoppingListPage({
                 >
                   <Link
                     href={`/recipes/${recipe.id}`}
-                    className="min-w-0 font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                    className="min-w-0 font-medium text-ink underline underline-offset-2 hover:text-accent"
                   >
                     {recipe.title}
                   </Link>
