@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { he } from "@/lib/i18n/he";
 
+import { deleteOwnAccount } from "./account";
 import { requireUser } from "./current-user";
 import {
   changeUserPassword,
@@ -17,6 +18,7 @@ import {
 import { createSession } from "./session";
 
 export type ProfileActionState = { error: string | null; message: string | null };
+export type DeleteOwnAccountState = { error: string | null };
 
 export async function updateProfileDetailsAction(
   _previousState: ProfileActionState,
@@ -66,6 +68,20 @@ export async function setOfflineSyncAction(enabled: boolean): Promise<ProfileAct
     result,
     enabled ? he.offline.enabledSaved : he.offline.disabledSaved,
   );
+}
+
+/**
+ * Deletes the signed-in user's account data and marks the account inactive.
+ *
+ * Intentionally does NOT redirect or revalidate here: the browser must first remove its local
+ * offline snapshot, then navigate to the login page with the deletion notice. Any server-side
+ * navigation at this point could happen before that local cleanup.
+ */
+export async function deleteOwnAccountAction(): Promise<DeleteOwnAccountState> {
+  const user = await requireUser();
+  const result = await deleteOwnAccount(user.id);
+  if (!result.ok) return { error: he.profile.deleteAccountFailed };
+  return { error: null };
 }
 
 export async function changePasswordAction(

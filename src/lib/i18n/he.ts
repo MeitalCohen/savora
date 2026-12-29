@@ -61,6 +61,7 @@ export const he = {
     signupLink: "הרשמה",
     forgotPassword: "שכחתם סיסמה?",
     passwordResetSuccess: "הסיסמה עודכנה בהצלחה. אפשר להתחבר.",
+    accountDeletedSuccess: "החשבון נמחק והנתונים שלו הוסרו.",
     welcome: {
       title: "כל המתכונים שלכם, במקום אחד",
       text: "Savora היא ספר המתכונים האישי שלכם — לשמור מתכונים מכל מקור, לארגן אותם בתיקיות, ולשתף עם מי שאוהבים.",
@@ -198,6 +199,17 @@ export const he = {
     wrongPassword: "הסיסמה הנוכחית שגויה",
     invalid: "הפרטים לא תקינים. בדקו ונסו שוב.",
     saving: "שומר…",
+    deleteAccountTitle: "מחיקת החשבון",
+    deleteAccountHint:
+      "מחיקת החשבון תסיר לצמיתות את כל המתכונים, התיקיות, רשימות הקניות, הייבואים והחיבורים של החשבון. החשבון יהפוך ללא פעיל ולא ניתן יהיה להתחבר אליו. העותק השמור במכשיר יימחק.",
+    deleteAccountButton: "מחיקת החשבון",
+    deleteAccountDialogTitle: "למחוק את החשבון?",
+    deleteAccountDialogBody:
+      "פעולה זו אינה ניתנת לביטול. כל הנתונים של החשבון יימחקו, החשבון יהפוך ללא פעיל, והעותק המקומי במכשיר יוסר.",
+    deleteAccountConfirm: "כן, למחוק את החשבון",
+    deleteAccountDeleting: "מוחק את החשבון…",
+    deleteAccountClearing: "מסיר את העותק המקומי…",
+    deleteAccountFailed: "לא הצלחנו למחוק את החשבון. נסו שוב.",
   },
   offline: {
     title: "שימוש בלי אינטרנט",

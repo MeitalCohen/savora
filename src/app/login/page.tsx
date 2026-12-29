@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppMark } from "@/components/app-mark";
+import { ClearOfflineDataOnMount } from "@/components/clear-offline-data";
 import { LoginForm } from "@/components/login-form";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { he } from "@/lib/i18n/he";
@@ -14,9 +15,10 @@ export const metadata: Metadata = { title: he.login.title };
 type LoginSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function LoginPage({ searchParams }: { searchParams: LoginSearchParams }) {
-  const { next, reset } = await searchParams;
+  const { next, reset, accountDeleted } = await searchParams;
   const nextPath = sanitizeNextPath(nonEmptyString(next));
   const passwordWasReset = reset === "1";
+  const accountWasDeleted = accountDeleted === "1";
 
   const user = await getCurrentUser();
   if (user) redirect(nextPath);
@@ -26,6 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
 
   return (
     <main className="relative flex flex-1 flex-col px-4 py-8 sm:py-12">
+      <ClearOfflineDataOnMount />
       <div className="absolute end-4 top-4 z-10 sm:end-6 sm:top-6">
         <ThemeToggle className="border border-line bg-surface" />
       </div>
@@ -77,6 +80,15 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
               <h2 className="text-xl font-semibold text-ink">{he.login.title}</h2>
               <p className="mt-1 text-sm text-muted">{he.login.subtitle}</p>
             </div>
+
+            {accountWasDeleted ? (
+              <p
+                role="status"
+                className="mb-4 rounded-xl border border-success/30 bg-success-soft px-3 py-2 text-sm text-success"
+              >
+                {he.login.accountDeletedSuccess}
+              </p>
+            ) : null}
 
             {passwordWasReset ? (
               <p

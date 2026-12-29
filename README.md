@@ -43,6 +43,10 @@ Facebook, so import channels and source adapters can be layered on without rewri
   and date, move requests between open / in progress / resolved, keep an internal note, and
   reply to the reporter in a shared conversation thread (an admin reply moves an open request
   into handling).
+- **Account removal (`/settings/profile`)**: a signed-in user can delete their own account. All
+  owned recipes, folders, shopping lists, imports, bot links, MCP tokens, and shares are removed,
+  the account is marked inactive (all sessions revoked), and the device-local offline copy is
+  deleted. Support reports and activity history survive, detached from the inactive account.
 - **Contact / report an issue (`/contact`)**: a signed-in user can report a bug, wrong content, or
   a suggestion. The global error page and failed import pages link straight here with the error
   context pre-filled, so the admin sees exactly what went wrong. Reports survive account deletion
@@ -179,7 +183,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/import/conversation/[id]` | Review an AI conversation import: candidates, versions, and proposals |
 | `/settings/telegram` | Connect/disconnect the Telegram bot; generate a one-time link code |
 | `/settings/mcp` | Connect Muse through OAuth 2.1 (connected apps) and create/revoke personal MCP tokens |
-| `/settings/profile` | Change avatar, username/display name, email, password, and offline-saving switch |
+| `/settings/profile` | Change avatar, username/display name, email, password, offline-saving switch, and delete the account |
 | `/offline` | Standalone cached reader: library, folders, search, and read-only recipe pages |
 | `/trash` | Removed recipes, restore, or delete forever (auto-purged after the retention window) |
 | `/folders` | Folder tree: create/rename/delete folders and subfolders, file recipes |

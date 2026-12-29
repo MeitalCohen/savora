@@ -227,10 +227,10 @@ npx eas-cli build --profile development --platform ios
    - **Guideline 4.2 (minimum functionality):** a pure web wrapper risks rejection; native offline,
      push, share-sheet, or widgets help justify the app.
    - **Guideline 5.1.1(v) (account deletion):** if the app lets people create accounts, it must
-     let them delete their account in the app. Savora's deletion today is admin-only
-     ([`src/server/admin/service.ts`](../src/server/admin/service.ts)); either add self-service
-     deletion + endpoint or omit signup from the app and direct people to the website (confirm with
-     review).
+     let them delete their account in the app. Savora now offers self-service account removal on
+     the profile page ([`src/server/auth/account.ts`](../src/server/auth/account.ts)), which
+     removes the user's data, marks the account inactive, and clears the device-local offline
+     copy. Since the Expo Go app is a webview wrapper, the profile page is reachable in it.
    - **Privacy:** privacy policy URL and App Privacy answers; no third-party tracking is present
      today, so no App Tracking Transparency prompt should be needed.
    - **Demo account** for the reviewer: Savora is a private, approval-based library, so provide

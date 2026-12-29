@@ -9,6 +9,7 @@ import {
   ProfilePasswordForm,
   ProfileThemeForm,
 } from "@/components/profile-forms";
+import { ProfileDeleteAccount } from "@/components/profile-delete-account";
 import { PwaInstallCard } from "@/components/pwa-install";
 import { UserAvatar } from "@/components/user-avatar";
 import { he } from "@/lib/i18n/he";
@@ -81,6 +82,14 @@ export default async function ProfileSettingsPage() {
         </InstalledPwaOnly>
 
         <PwaInstallCard />
+
+        <section className="card flex flex-col gap-3 border-danger/30 p-5 md:col-span-2">
+          <div className="flex flex-col gap-1">
+            <h2 className="section-title text-danger">{he.profile.deleteAccountTitle}</h2>
+            <p className="hint">{he.profile.deleteAccountHint}</p>
+          </div>
+          <ProfileDeleteAccount />
+        </section>
       </div>
     </div>
   );
