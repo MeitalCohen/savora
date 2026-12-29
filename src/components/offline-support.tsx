@@ -4,15 +4,17 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { he } from "@/lib/i18n/he";
+import { scheduleIdleTask } from "@/lib/idle";
 import {
   clearOfflineData,
   consumePendingOfflineSync,
   ensureOfflineWorker,
   onOfflineSyncRequested,
+  readLastOfflineSyncAt,
   syncOfflineSnapshot,
 } from "@/lib/offline/client";
 
-const PATH_SYNC_INTERVAL_MS = 30_000;
+const NAVIGATION_SYNC_INTERVAL_MS = 5 * 60_000;
 const VISIBILITY_SYNC_INTERVAL_MS = 5 * 60_000;
 const PERIODIC_SYNC_INTERVAL_MS = 10 * 60_000;
 
@@ -79,24 +81,40 @@ export function OfflineSupport({ enabled }: { enabled: boolean }) {
     [enabled],
   );
 
+  const refreshWhenIdle = useCallback(
+    (minIntervalMs: number) =>
+      scheduleIdleTask(() => {
+        void refresh(minIntervalMs);
+      }),
+    [refresh],
+  );
+
   // Turn the device copy on/off when the profile setting changes (including on first mount,
   // when another device turned the setting on).
   useEffect(() => {
-    if (enabled) {
-      void refresh(0);
+    if (!enabled) {
+      lastSyncRef.current = 0;
+      queuedSyncRef.current = false;
+      void clearOfflineData().catch(() => undefined);
       return;
     }
-    lastSyncRef.current = 0;
-    queuedSyncRef.current = false;
-    void clearOfflineData().catch(() => undefined);
-  }, [enabled, refresh]);
+    // React refs reset on every full page load; restore the persisted timestamp so refreshing
+    // the whole snapshot stays throttled across real navigations instead of running on each
+    // click of the plain-anchor home link.
+    lastSyncRef.current = readLastOfflineSyncAt();
+    return refreshWhenIdle(NAVIGATION_SYNC_INTERVAL_MS);
+  }, [enabled, refreshWhenIdle]);
 
   // Refresh after route changes, when the tab becomes visible, and periodically. A route change
   // that follows a save is forced, so a brand-new recipe is in the local copy right away.
   useEffect(() => {
     const forced = consumePendingOfflineSync();
-    void refresh(forced ? 0 : PATH_SYNC_INTERVAL_MS);
-  }, [pathname, refresh]);
+    if (forced) {
+      void refresh(0);
+      return;
+    }
+    return refreshWhenIdle(NAVIGATION_SYNC_INTERVAL_MS);
+  }, [pathname, refresh, refreshWhenIdle]);
 
   // Saves that stay on the same page (favorite, cooking attempt, conversation candidate, ...)
   // ask for an immediate refresh explicitly.
@@ -114,7 +132,9 @@ export function OfflineSupport({ enabled }: { enabled: boolean }) {
       }
     };
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh(0);
+      if (document.visibilityState === "visible") {
+        void refresh(PERIODIC_SYNC_INTERVAL_MS);
+      }
     }, PERIODIC_SYNC_INTERVAL_MS);
 
     document.addEventListener("visibilitychange", handleVisibility);

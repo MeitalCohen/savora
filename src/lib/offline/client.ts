@@ -66,6 +66,40 @@ export async function readLocalOfflineStatus(): Promise<LocalOfflineStatus | nul
   return { recipeCount: snapshot.recipes.length, syncedAt: snapshot.generatedAt };
 }
 
+const LAST_SYNC_STORAGE_KEY = "savora-offline-last-sync";
+
+/**
+ * Last successful snapshot sync on this device, persisted across full page loads so background
+ * refreshes stay throttled when the user navigates (the header's home link is a full navigation).
+ */
+export function readLastOfflineSyncAt(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const value = Number.parseInt(window.localStorage.getItem(LAST_SYNC_STORAGE_KEY) ?? "", 10);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function rememberOfflineSync(at: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, String(at));
+  } catch {
+    // Storage being unavailable only means the throttle resets on the next page load.
+  }
+}
+
+function forgetOfflineSync(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(LAST_SYNC_STORAGE_KEY);
+  } catch {
+    // Best effort; the device copy itself is already gone.
+  }
+}
+
 let syncInFlight: Promise<OfflineSnapshot> | null = null;
 
 /**
@@ -94,6 +128,7 @@ async function downloadSnapshot(): Promise<OfflineSnapshot> {
 
   const snapshot = parseSnapshot(await response.json());
   await writeOfflineSnapshot(snapshot);
+  rememberOfflineSync(Date.now());
   notifyOfflineUpdated();
   return snapshot;
 }
@@ -209,6 +244,7 @@ export async function clearOfflineData(): Promise<void> {
     failed = true;
   }
 
+  if (!failed) forgetOfflineSync();
   notifyOfflineUpdated();
   if (failed) throw new Error("OFFLINE_CLEAR_FAILED");
 }
