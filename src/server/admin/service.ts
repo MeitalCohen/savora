@@ -241,11 +241,11 @@ export async function deleteUser(
 
   const target = await prisma.user.findUnique({
     where: { id: targetId },
-    select: { id: true, username: true, isAdmin: true },
+    select: { id: true, username: true, isAdmin: true, disabledAt: true },
   });
   if (!target) return { ok: false, reason: "notFound" };
 
-  if (target.isAdmin) {
+  if (target.isAdmin && target.disabledAt === null) {
     const activeAdmins = await prisma.user.count({
       where: { isAdmin: true, disabledAt: null },
     });

@@ -240,4 +240,16 @@ describe("deleteUser", () => {
     });
     expect(await prisma.user.findUnique({ where: { id: targetId } })).not.toBeNull();
   });
+
+  it("can remove a disabled admin without affecting the active admin count", async () => {
+    const adminId = await createUser("admin", { isAdmin: true });
+    const targetId = await createUser("old-admin", { isAdmin: true });
+    await prisma.user.update({
+      where: { id: targetId },
+      data: { disabledAt: new Date() },
+    });
+
+    await expect(deleteUser(adminId, targetId)).resolves.toEqual({ ok: true });
+    expect(await prisma.user.findUnique({ where: { id: targetId } })).toBeNull();
+  });
 });

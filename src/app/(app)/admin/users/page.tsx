@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ConfirmActionButton, TrashIcon } from "@/components/confirm-action-button";
 import { NumberedPagination } from "@/components/numbered-pagination";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import { deleteUserAction } from "@/server/admin/actions";
 import { ADMIN_USERS_PAGE_SIZE, parsePageParam } from "@/server/admin/schema";
 import { listAdminUsersPage } from "@/server/admin/service";
 import { requireAdmin } from "@/server/auth/current-user";
@@ -13,7 +15,7 @@ export const metadata: Metadata = { title: he.admin.users.title };
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function AdminUsersPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const params = await searchParams;
   const updated = typeof params.updated === "string" ? params.updated : null;
@@ -133,9 +135,29 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
                       : he.admin.users.noActivity}
                   </td>
                   <td className="px-3 py-3 align-top text-end">
-                    <Link href={`/admin/users/${user.id}`} className="btn-secondary px-3">
-                      {he.admin.users.manage}
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <Link href={`/admin/users/${user.id}`} className="btn-secondary px-3">
+                        {he.admin.users.manage}
+                      </Link>
+                      {user.id !== admin.id ? (
+                        <ConfirmActionButton
+                          action={deleteUserAction}
+                          id={user.id}
+                          ariaLabel={`${he.admin.users.delete}: ${user.username}`}
+                          trigger={
+                            <span className="flex items-center gap-1.5">
+                              <TrashIcon className="size-4" />
+                              {he.admin.users.delete}
+                            </span>
+                          }
+                          triggerClassName="btn-danger px-3"
+                          dialogTitle={he.admin.users.deleteTitle}
+                          dialogBody={he.admin.users.deleteBody(user.username)}
+                          confirmLabel={he.admin.users.deleteConfirm}
+                          cancelLabel={he.common.cancel}
+                        />
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
