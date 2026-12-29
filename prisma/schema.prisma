@@ -36,6 +36,9 @@ model User {
   /// Bumped on password reset or disable. Session tokens carry this value, so bumping it
   /// revokes every previously issued session (including a token from before a disable/re-enable).
   sessionVersion Int      @default(0)
+  /// Profile preference: keep a device-local copy of the recipe library for offline reading.
+  /// The snapshot itself lives in the browser (IndexedDB + service worker cache), never here.
+  offlineEnabled Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   recipes           Recipe[]

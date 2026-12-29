@@ -14,7 +14,8 @@ setup (website/MCP/OAuth on Netlify, Postgres on Supabase), see
 Pick one:
 
 - **Netlify + Supabase:** website, MCP server, and OAuth on Netlify's free HTTPS URL; Postgres on
-  Supabase; worker + Savi bot on a small always-on Docker host. See
+  Supabase; Savi bot on a small always-on Docker host (the standalone worker is optional — the
+  website now recovers imports and sweeps retention itself). See
   [NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) and `docker-compose.worker.yml`.
 - **One Docker host:** an **Oracle Cloud Always Free ARM VM**, home server, or Orange Pi runs the
   full Compose stack (Postgres + app + worker + bot + RabbitMQ). Free web platforms that provide
@@ -455,8 +456,9 @@ time.
 
 The Postgres + Netlify migration is implemented: Prisma `postgresql` + `@prisma/adapter-pg`, a
 Postgres baseline migration (including the OAuth tables), `netlify.toml` with the Next.js runtime,
-and `docker-compose.worker.yml` for the worker/Savi host. Follow
-[NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) for the step-by-step setup.
+and `docker-compose.worker.yml` for the Savi bot host (the worker profile is optional; maintenance
+runs on Netlify via the scheduled function). Follow [NETLIFY_SUPABASE.md](NETLIFY_SUPABASE.md) for
+the step-by-step setup.
 
 Remaining optional work:
 

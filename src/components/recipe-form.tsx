@@ -6,6 +6,7 @@ import { useActionState, useRef, useState } from "react";
 import { NEW_CATEGORY_VALUE } from "@/lib/categories";
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { requestOfflineSyncAfterNavigation } from "@/lib/offline/client";
 import {
   createRecipeAction,
   updateRecipeAction,
@@ -275,7 +276,11 @@ export function RecipeForm({
         if (issue) {
           event.preventDefault();
           showIssue(issue);
+          return;
         }
+        // The save action redirects to the recipe page; refresh the offline copy as soon as
+        // that navigation completes so the new/edited recipe is available without a connection.
+        requestOfflineSyncAfterNavigation();
       }}
       className="flex flex-col gap-5"
     >

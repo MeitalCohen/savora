@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { OfflineSupport } from "@/components/offline-support";
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
 import { countOpenShoppingListItems } from "@/server/shopping-list/service";
@@ -25,6 +26,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         displayName={user.displayName}
         username={user.username}
       />
+
+      <OfflineSupport enabled={user.offlineEnabled} />
 
       <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-12 pt-6">
         {children}

@@ -8,6 +8,7 @@ import {
   updateProfileDetails,
   updateUserAvatar,
   updateUserEmail,
+  updateUserOfflineEnabled,
 } from "./profile";
 
 const PASSWORD = "password-1234";
@@ -83,6 +84,26 @@ describe("profile updates", () => {
     await expect(updateUserAvatar(me, "")).resolves.toEqual({ ok: true });
     user = await prisma.user.findUniqueOrThrow({ where: { id: me } });
     expect(user.avatar).toBeNull();
+  });
+
+  it("turns device-local offline saving on and off", async () => {
+    const me = await seedUser();
+
+    let user = await prisma.user.findUniqueOrThrow({ where: { id: me } });
+    expect(user.offlineEnabled).toBe(false);
+
+    await expect(updateUserOfflineEnabled(me, true)).resolves.toEqual({ ok: true });
+    user = await prisma.user.findUniqueOrThrow({ where: { id: me } });
+    expect(user.offlineEnabled).toBe(true);
+
+    await expect(updateUserOfflineEnabled(me, false)).resolves.toEqual({ ok: true });
+    user = await prisma.user.findUniqueOrThrow({ where: { id: me } });
+    expect(user.offlineEnabled).toBe(false);
+
+    await expect(updateUserOfflineEnabled("missing-user", true)).resolves.toEqual({
+      ok: false,
+      reason: "notFound",
+    });
   });
 
   it("changes the password only after verifying the current one and revokes other sessions", async () => {

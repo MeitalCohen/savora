@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { requestOfflineSync } from "@/lib/offline/client";
 import {
   discardConversationCandidateAction,
   saveConversationCandidateAction,
@@ -136,6 +137,7 @@ function CandidateCard({
         setError(result.message);
         return;
       }
+      requestOfflineSync();
       router.refresh();
     } catch {
       setError(he.import.conversation.saveFailed);

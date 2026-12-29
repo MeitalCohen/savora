@@ -1,14 +1,24 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
 
 import { PasswordInput } from "@/components/password-input";
 import { AVATAR_OPTIONS } from "@/lib/avatar";
 import { cn } from "@/lib/cn";
+import { formatDateTime } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
+import {
+  clearOfflineData,
+  onOfflineUpdated,
+  prepareOfflineOnDevice,
+  readLocalOfflineStatus,
+  supportsOfflineReading,
+  type LocalOfflineStatus,
+} from "@/lib/offline/client";
 import { applyTheme } from "@/lib/theme";
 import {
   changePasswordAction,
+  setOfflineSyncAction,
   updateAvatarAction,
   updateEmailAction,
   updateProfileDetailsAction,
@@ -198,6 +208,155 @@ export function ProfilePasswordForm() {
         </button>
       </div>
     </form>
+  );
+}
+
+const subscribeToSupport = () => () => {};
+const getSupportedSnapshot = () => supportsOfflineReading();
+const getServerSupportedSnapshot = () => true;
+
+/**
+ * Offline-saving profile setting. The server stores the enabled flag; enabling also registers
+ * the service worker and downloads the recipe snapshot into IndexedDB on this device.
+ */
+export function ProfileOfflineForm({ enabled }: { enabled: boolean }) {
+  const [busy, setBusy] = useState<"enable" | "disable" | "sync" | null>(null);
+  const [feedback, setFeedback] = useState<ProfileActionState>(initialState);
+  const [status, setStatus] = useState<LocalOfflineStatus | null>(null);
+  const supported = useSyncExternalStore(
+    subscribeToSupport,
+    getSupportedSnapshot,
+    getServerSupportedSnapshot,
+  );
+
+  useEffect(() => {
+    let active = true;
+    const loadStatus = async () => {
+      const next = await readLocalOfflineStatus();
+      if (active) setStatus(next);
+    };
+
+    void loadStatus();
+    const stopListening = onOfflineUpdated(() => {
+      void loadStatus();
+    });
+    return () => {
+      active = false;
+      stopListening();
+    };
+  }, []);
+
+  async function handleToggle(next: boolean) {
+    if (busy !== null) return;
+    if (next && !supportsOfflineReading()) {
+      setFeedback({ error: he.offline.unsupported, message: null });
+      return;
+    }
+    setFeedback(initialState);
+    setBusy(next ? "enable" : "disable");
+
+    try {
+      const result = await setOfflineSyncAction(next);
+      if (result.error) {
+        setFeedback(result);
+        return;
+      }
+
+      try {
+        if (next) {
+          await prepareOfflineOnDevice();
+        } else {
+          await clearOfflineData();
+        }
+        setFeedback(result);
+      } catch {
+        setFeedback({
+          error: next ? he.offline.localFailed : he.offline.clearLocalFailed,
+          message: null,
+        });
+      }
+    } catch {
+      setFeedback({ error: he.offline.settingFailed, message: null });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleSyncNow() {
+    if (busy !== null) return;
+    setFeedback(initialState);
+    setBusy("sync");
+    try {
+      await prepareOfflineOnDevice();
+      setFeedback({ error: null, message: he.offline.synced });
+    } catch {
+      setFeedback({ error: he.offline.syncFailed, message: null });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const busyLabel =
+    busy === "enable"
+      ? he.offline.turningOn
+      : busy === "disable"
+        ? he.offline.turningOff
+        : busy === "sync"
+          ? he.offline.syncing
+          : null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <label className="flex cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          className="peer sr-only"
+          checked={enabled}
+          disabled={busy !== null}
+          onChange={(event) => void handleToggle(event.target.checked)}
+          aria-label={he.offline.toggleLabel}
+        />
+        <span className="flex h-6 w-11 shrink-0 items-center justify-start rounded-full bg-line p-0.5 transition-colors peer-checked:justify-end peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent peer-disabled:opacity-60">
+          <span className="size-5 rounded-full bg-surface shadow-sm" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium text-ink">{he.offline.toggleLabel}</span>
+          <span className="text-xs text-muted">
+            {enabled ? he.offline.toggleOn : he.offline.toggleOff}
+          </span>
+        </span>
+      </label>
+
+      {enabled ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-muted">
+            {status
+              ? `${he.offline.savedAt(formatDateTime(status.syncedAt))} · ${he.offline.recipeCount(status.recipeCount)}`
+              : he.offline.notSynced}
+          </p>
+          <button
+            type="button"
+            className="btn-secondary min-h-9 px-3 py-1.5 text-xs"
+            onClick={() => void handleSyncNow()}
+            disabled={busy !== null}
+          >
+            {busy === "sync" ? he.offline.syncing : he.offline.syncNow}
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">{he.offline.disableLocalNote}</p>
+      )}
+
+      {busyLabel ? <p className="text-xs text-muted">{busyLabel}</p> : null}
+
+      {!supported ? (
+        <p role="alert" className="rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">
+          {he.offline.unsupported}
+        </p>
+      ) : null}
+
+      <ActionFeedback state={feedback} />
+    </div>
   );
 }
 

@@ -8,6 +8,7 @@ import type { ImportStage } from "@/generated/prisma/enums";
 
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
+import { recoverPendingImportJob } from "@/server/maintenance/service";
 
 import { importPastedRecipe } from "./pasted";
 import { processImportJob } from "./pipeline";
@@ -94,6 +95,9 @@ export async function getInlineImportStatusAction(jobId: string): Promise<Inline
   if (!job) return { status: "MISSING" };
 
   if (job.status === "QUEUED" || job.status === "RUNNING") {
+    // The inline form polls this action every 1.5s. Use the poll to reclaim a job whose original
+    // background handler died (the atomic claim prevents duplicate processing).
+    after(() => recoverPendingImportJob(job.id));
     return { status: job.status, stage: job.stage };
   }
   if (job.status === "COMPLETED") {

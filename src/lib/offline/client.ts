@@ -1,0 +1,214 @@
+import { deleteOfflineDatabase, readOfflineSnapshot, writeOfflineSnapshot } from "./store";
+import { OFFLINE_SNAPSHOT_VERSION, type OfflineSnapshot } from "./types";
+
+const WORKER_MESSAGE_TIMEOUT_MS = 20_000;
+const OFFLINE_UPDATED_EVENT = "savora-offline-updated";
+
+export type LocalOfflineStatus = {
+  recipeCount: number;
+  syncedAt: string;
+};
+
+/** True when this browser can keep a service worker + IndexedDB copy. */
+export function supportsOfflineReading(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "serviceWorker" in navigator &&
+    typeof indexedDB !== "undefined"
+  );
+}
+
+/** Fired after the device copy is refreshed or removed, so profile UI can update its status. */
+export function notifyOfflineUpdated(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(OFFLINE_UPDATED_EVENT));
+}
+
+export function onOfflineUpdated(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OFFLINE_UPDATED_EVENT, listener);
+  return () => window.removeEventListener(OFFLINE_UPDATED_EVENT, listener);
+}
+
+const OFFLINE_SYNC_REQUESTED_EVENT = "savora-offline-sync-requested";
+let pendingSyncAfterNavigation = false;
+
+/** Ask the mounted OfflineSupport to refresh the device copy now. */
+export function requestOfflineSync(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(OFFLINE_SYNC_REQUESTED_EVENT));
+}
+
+export function onOfflineSyncRequested(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OFFLINE_SYNC_REQUESTED_EVENT, listener);
+  return () => window.removeEventListener(OFFLINE_SYNC_REQUESTED_EVENT, listener);
+}
+
+/**
+ * Marks the next client-side route change as following a recipe save. OfflineSupport consumes
+ * this and refreshes immediately instead of waiting for the normal route-change throttle.
+ * Used by save flows whose server action redirects before the client can react.
+ */
+export function requestOfflineSyncAfterNavigation(): void {
+  pendingSyncAfterNavigation = true;
+}
+
+export function consumePendingOfflineSync(): boolean {
+  if (!pendingSyncAfterNavigation) return false;
+  pendingSyncAfterNavigation = false;
+  return true;
+}
+
+export async function readLocalOfflineStatus(): Promise<LocalOfflineStatus | null> {
+  const snapshot = await readOfflineSnapshot();
+  if (!snapshot) return null;
+  return { recipeCount: snapshot.recipes.length, syncedAt: snapshot.generatedAt };
+}
+
+let syncInFlight: Promise<OfflineSnapshot> | null = null;
+
+/**
+ * Downloads the current snapshot from the server and replaces the IndexedDB copy. Concurrent
+ * callers (profile toggle, layout sync, returning online) share one request.
+ */
+export function syncOfflineSnapshot(): Promise<OfflineSnapshot> {
+  if (syncInFlight) return syncInFlight;
+
+  syncInFlight = downloadSnapshot().finally(() => {
+    syncInFlight = null;
+  });
+  return syncInFlight;
+}
+
+async function downloadSnapshot(): Promise<OfflineSnapshot> {
+  if (!supportsOfflineReading()) throw new Error("OFFLINE_UNSUPPORTED");
+
+  const response = await fetch("/api/offline/snapshot", {
+    method: "GET",
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`OFFLINE_SNAPSHOT_${response.status}`);
+
+  const snapshot = parseSnapshot(await response.json());
+  await writeOfflineSnapshot(snapshot);
+  notifyOfflineUpdated();
+  return snapshot;
+}
+
+function parseSnapshot(value: unknown): OfflineSnapshot {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("OFFLINE_SNAPSHOT_INVALID");
+  }
+  const snapshot = value as Partial<OfflineSnapshot>;
+  if (
+    snapshot.version !== OFFLINE_SNAPSHOT_VERSION ||
+    typeof snapshot.generatedAt !== "string" ||
+    typeof snapshot.user !== "object" ||
+    snapshot.user === null ||
+    typeof snapshot.user.id !== "string" ||
+    !Array.isArray(snapshot.recipes) ||
+    !Array.isArray(snapshot.categories)
+  ) {
+    throw new Error("OFFLINE_SNAPSHOT_INVALID");
+  }
+  return snapshot as OfflineSnapshot;
+}
+
+function workerScriptUrl(): string {
+  // `?dev=1` tells the worker to prefer the network for build assets, so a dev server never
+  // serves stale chunks from Cache Storage. Production hashed assets are immutable.
+  return process.env.NODE_ENV === "production" ? "/sw.js" : "/sw.js?dev=1";
+}
+
+/** Registers the service worker and makes sure the offline app shell is cached. */
+export async function ensureOfflineWorker(): Promise<ServiceWorkerRegistration> {
+  if (!supportsOfflineReading()) throw new Error("OFFLINE_UNSUPPORTED");
+
+  const registration = await navigator.serviceWorker.register(workerScriptUrl(), {
+    scope: "/",
+  });
+  await navigator.serviceWorker.ready;
+  const worker =
+    registration.active ?? registration.waiting ?? registration.installing ?? null;
+  if (!worker) throw new Error("OFFLINE_WORKER_UNAVAILABLE");
+  await sendWorkerMessage(worker, { type: "WARM_OFFLINE" });
+  return registration;
+}
+
+/**
+ * Registers the service worker on every page, independent of the offline-reading preference.
+ * Chrome needs a registered worker to offer installation, and the worker's cached `/offline`
+ * shell is what an installed app shows when the network is unavailable.
+ */
+export async function registerPwaWorker(): Promise<void> {
+  if (!supportsOfflineReading()) return;
+  await ensureOfflineWorker();
+}
+
+type OfflineWorkerMessage = { type: "WARM_OFFLINE" };
+
+function sendWorkerMessage(
+  worker: ServiceWorker,
+  message: OfflineWorkerMessage,
+  timeoutMs: number = WORKER_MESSAGE_TIMEOUT_MS,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => {
+      channel.port1.close();
+      reject(new Error("OFFLINE_WORKER_TIMEOUT"));
+    }, timeoutMs);
+
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean } | undefined>) => {
+      window.clearTimeout(timer);
+      channel.port1.close();
+      if (event.data?.ok === false) reject(new Error("OFFLINE_WORKER_ERROR"));
+      else resolve();
+    };
+
+    worker.postMessage(message, [channel.port2]);
+  });
+}
+
+/**
+ * Turns on device-local saving: registers the worker, caches the offline shell, and downloads
+ * the first snapshot. Call only after the server-side profile toggle succeeded.
+ */
+export async function prepareOfflineOnDevice(): Promise<OfflineSnapshot> {
+  await ensureOfflineWorker();
+  const snapshot = await syncOfflineSnapshot();
+  await requestPersistentStorage();
+  return snapshot;
+}
+
+async function requestPersistentStorage(): Promise<void> {
+  try {
+    await navigator.storage?.persist?.();
+  } catch {
+    // Best effort: the copy still works, the browser may just evict it when space is low.
+  }
+}
+
+/**
+ * Removes the device-local recipe copy (sign-out, or turning offline saving off).
+ *
+ * The PWA service worker and its cached reader shell stay in place: they contain no recipe data,
+ * and they are what lets an installed app still open offline (showing the reader's "no local
+ * copy" message) after the snapshot is removed.
+ */
+export async function clearOfflineData(): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  let failed = false;
+  try {
+    await deleteOfflineDatabase();
+  } catch {
+    failed = true;
+  }
+
+  notifyOfflineUpdated();
+  if (failed) throw new Error("OFFLINE_CLEAR_FAILED");
+}

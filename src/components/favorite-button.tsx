@@ -4,6 +4,7 @@ import { useOptimistic } from "react";
 
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { requestOfflineSync } from "@/lib/offline/client";
 import { toggleFavoriteAction } from "@/server/recipes/actions";
 
 /**
@@ -29,6 +30,7 @@ export function FavoriteButton({
       action={async (formData: FormData) => {
         setOptimisticFavorite(!optimisticFavorite);
         await toggleFavoriteAction(formData);
+        requestOfflineSync();
       }}
       className={className}
     >

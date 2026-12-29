@@ -13,6 +13,7 @@ export type CurrentUser = {
   displayName: string;
   avatar: string | null;
   isAdmin: boolean;
+  offlineEnabled: boolean;
 };
 
 /**
@@ -36,6 +37,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       displayName: true,
       avatar: true,
       isAdmin: true,
+      offlineEnabled: true,
       disabledAt: true,
       sessionVersion: true,
     },
@@ -50,6 +52,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     displayName: user.displayName,
     avatar: user.avatar,
     isAdmin: user.isAdmin,
+    offlineEnabled: user.offlineEnabled,
   };
 });
 

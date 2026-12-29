@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import {
   apiError,
@@ -16,6 +16,7 @@ import {
   trashBotRecipe,
   updateBotRecipe,
 } from "@/server/bot-api/service";
+import { recoverPendingImportJob } from "@/server/maintenance/service";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,8 @@ export async function GET(
 
   const state = await getBotImportState(recipeId, owner.userId);
   if (state && (state.status === "queued" || state.status === "running")) {
+    // Polling clients also wake a job whose original background handler died.
+    after(() => recoverPendingImportJob(recipeId));
     return NextResponse.json(
       { recipeId, status: state.status },
       { status: 202, headers: NO_STORE },

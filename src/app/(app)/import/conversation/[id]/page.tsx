@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 
 import { ConversationProgress } from "@/components/conversation-progress";
 import { ConversationReview } from "@/components/conversation-review";
@@ -8,6 +9,7 @@ import { he } from "@/lib/i18n/he";
 import { buildReportHref } from "@/lib/report-link";
 import { requireUser } from "@/server/auth/current-user";
 import { getConversationImport } from "@/server/import/conversation/service";
+import { recoverPendingConversationImport } from "@/server/maintenance/service";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -30,6 +32,10 @@ export default async function ConversationImportPage({ params }: PageProps) {
     conversationImport.status === "QUEUED" || conversationImport.status === "RUNNING";
   const failed =
     conversationImport.status === "FAILED" || conversationImport.status === "BLOCKED";
+
+  // The progress component refreshes this page while the import is pending; reclaim the job here
+  // if its original background handler died (the processor's claim prevents duplicate work).
+  if (pending) after(() => recoverPendingConversationImport(conversationImport.id));
 
   return (
     <div className="flex flex-col gap-5">

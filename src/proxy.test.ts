@@ -25,6 +25,14 @@ describe("proxy auth gate", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 
+  it("lets the public offline reader shell through without a session", async () => {
+    const request = new NextRequest("http://localhost/offline?path=%2Frecipes%2Fabc");
+    const response = await proxy(request);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
   it("redirects a protected page without a session to /login with the deep link", async () => {
     const request = new NextRequest("http://localhost/recipes/abc?x=1");
     const response = await proxy(request);

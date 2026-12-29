@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 
 import { ImportProgress } from "@/components/import-progress";
 import { ImportStatusChip } from "@/components/import-status-chip";
@@ -9,6 +10,7 @@ import { he } from "@/lib/i18n/he";
 import { buildReportHref } from "@/lib/report-link";
 import { requireUser } from "@/server/auth/current-user";
 import { getImportJob } from "@/server/import/service";
+import { recoverPendingImportJob } from "@/server/maintenance/service";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -27,6 +29,10 @@ export default async function ImportJobPage({ params }: PageProps) {
 
   const pending = job.status === "QUEUED" || job.status === "RUNNING";
   const failed = job.status === "FAILED" || job.status === "BLOCKED";
+
+  // The browser refreshes this page every 1.5s while the import is pending. Use that moment to
+  // reclaim a job whose original `after()` handler died, so an open page can recover on its own.
+  if (pending) after(() => recoverPendingImportJob(job.id));
 
   return (
     <div className="flex flex-col gap-5">

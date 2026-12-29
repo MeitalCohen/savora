@@ -22,6 +22,7 @@ import {
 } from "@/server/bot-api/service";
 import { processImportJob } from "@/server/import/pipeline";
 import { submitImport } from "@/server/import/service";
+import { maintenanceStaleAfterMs } from "@/server/maintenance/service";
 import {
   OUTCOME_FILTERS,
   SORT_OPTIONS,
@@ -202,6 +203,18 @@ async function processImportSafely(recipeId: string): Promise<void> {
   }
 }
 
+/**
+ * Recovery path for a poll: unlike a fresh import, it may reclaim a RUNNING job whose handler
+ * died. The pipeline's stale check keeps this from racing a live handler.
+ */
+async function recoverImportSafely(recipeId: string): Promise<void> {
+  try {
+    await processImportJob(recipeId, { allowStaleMs: maintenanceStaleAfterMs() });
+  } catch (error) {
+    console.error(`[mcp] import job ${recipeId} recovery failed`, error);
+  }
+}
+
 type CookParseResult =
   | { ok: true; values: CookingAttemptFormValues; cookedAt: Date }
   | { ok: false; message: string };
@@ -297,6 +310,8 @@ export function registerRecipeTools(server: McpServer, deps: McpServerDeps): voi
 
       const state = await getBotImportState(recipeId, userId);
       if (state && (state.status === "queued" || state.status === "running")) {
+        // Let a polling client also wake a job whose original background handler died.
+        deps.scheduleBackground(() => recoverImportSafely(recipeId));
         return jsonResult({
           recipeId,
           status: state.status,

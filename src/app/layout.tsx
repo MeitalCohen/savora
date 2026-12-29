@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 
+import { PwaSupport } from "@/components/pwa-support";
 import { he } from "@/lib/i18n/he";
 
 import "./globals.css";
@@ -11,6 +12,13 @@ export const metadata: Metadata = {
     template: `%s · ${he.app.name}`,
   },
   description: he.app.tagline,
+  applicationName: he.app.name,
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: he.app.name,
+    statusBarStyle: "default",
+  },
   // Private library: keep it out of search engines even if it is ever exposed.
   robots: { index: false, follow: false },
 };
@@ -33,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="savora-theme-init" strategy="beforeInteractive">
           {themeInitScript}
         </Script>
+        <PwaSupport />
         {children}
       </body>
     </html>

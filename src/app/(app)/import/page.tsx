@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { after } from "next/server";
 
 import { ImportStatusChip } from "@/components/import-status-chip";
 import { Pagination } from "@/components/pagination";
 import { formatDate } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
-import { listConversationImports } from "@/server/import/conversation/service";
+import {
+  listConversationImports,
+  purgeExpiredConversationImports,
+} from "@/server/import/conversation/service";
 import { listImportHistory } from "@/server/import/service";
 
 export const metadata: Metadata = { title: he.import.historyTitle };
@@ -28,6 +32,15 @@ export default async function ImportHistoryPage({ searchParams }: { searchParams
   const user = await requireUser();
   const history = await listImportHistory(user.id, { page: pageFromParams(await searchParams) });
   const conversationImports = await listConversationImports(user.id);
+
+  // Opportunistic sweep, so conversation history is bounded even without the worker or cron.
+  after(async () => {
+    try {
+      await purgeExpiredConversationImports();
+    } catch (error) {
+      console.error("[import] could not purge expired conversation imports", error);
+    }
+  });
 
   return (
     <div className="flex flex-col gap-5">

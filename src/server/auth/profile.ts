@@ -122,6 +122,34 @@ export async function updateUserAvatar(
 }
 
 /**
+ * Turns the device-local offline library on or off for this account. The flag is the profile
+ * configuration; the actual recipe snapshot and service worker cache live on each device.
+ */
+export async function updateUserOfflineEnabled(
+  userId: string,
+  enabled: boolean,
+): Promise<ProfileMutationResult> {
+  const current = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { username: true },
+  });
+  if (!current) return { ok: false, reason: "notFound" };
+
+  await prisma.user.update({ where: { id: userId }, data: { offlineEnabled: enabled } });
+
+  await logActivity({
+    userId,
+    action: "USER_PROFILE_UPDATED",
+    targetType: "user",
+    targetId: userId,
+    targetLabel: current.username,
+    metadata: { offlineEnabled: enabled },
+  });
+
+  return { ok: true };
+}
+
+/**
  * Changes the password after verifying the current one. Bumping `sessionVersion` revokes every
  * other open session; the caller re-issues this browser's session so the user stays signed in.
  */

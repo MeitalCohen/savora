@@ -4,9 +4,12 @@ This is the free-friendly production setup:
 
 - **Website, MCP server, OAuth:** Netlify (Next.js runtime, free HTTPS `*.netlify.app` URL).
 - **Database:** Supabase Postgres (free tier; watch connection limits and idle pausing).
-- **Import worker + Savi Telegram bot:** a small always-on Docker host (optional if you only use
-  Muse, but strongly recommended — Netlify Functions cannot run the long-polling bot or the
-  recovery worker).
+- **Savi Telegram bot:** a small always-on Docker host (optional if you only use Muse; the
+  long-polling bot needs a persistent process).
+- **Import recovery + retention cleanup:** the website itself. Pending-import polling paths
+  reclaim interrupted jobs, and the scheduled Netlify function
+  (`netlify/functions/maintenance.mts`) calls `/api/cron/maintenance` every 5 minutes for stale
+  imports, retention purges, and RabbitMQ outbox retries. The standalone worker container is optional.
 
 The repository now uses **PostgreSQL everywhere**. There is no SQLite/`better-sqlite3` code left;
 the self-hosted Docker option runs Postgres as a Compose service instead
@@ -19,7 +22,7 @@ the self-hosted Docker option runs Postgres as a Compose service instead
    - **Transaction pooler** (port `6543`) → `DATABASE_URL` for the Netlify runtime. Serverless
      functions open many short connections; the pooler keeps that within Supabase's budget.
    - **Direct** (or **Session pooler**, port `5432`) → `DIRECT_URL` for migrations, seed, and the
-     worker/bot host. If direct IPv6 is unavailable, use the session-pooler URL.
+     bot host (and optional worker). If direct IPv6 is unavailable, use the session-pooler URL.
    Keep `sslmode=require` **and append `&uselibpqcompat=true`** to both URLs. `pg` 8.23 treats
    `sslmode=require` as `verify-full`; Supabase's certificate chain is not in Node's trust store, so
    without the compatibility flag the seed/runtime fails with `self-signed certificate in
@@ -76,13 +79,17 @@ the `@netlify/plugin-nextjs` plugin.
    MCP_OAUTH_SIGNING_KEY="<RSA PKCS8 PEM on one line>"
    MCP_OAUTH_REDIRECT_HOSTS="agent.meta.ai,muse.ai,platform.muse.ai"
    TELEGRAM_BOT_USERNAME="your_savi_bot"
+   MAINTENANCE_CRON_SECRET="<openssl rand -base64 32>"
    PRISMA_PG_POOL_MAX="1"
    MCP_OAUTH_PG_POOL_MAX="1"
    ```
 
    Optional: `DEEPSEEK_API_KEY`, `BOT_API_TOKEN` (only for external REST bots), `MCP_TOKEN` +
-   `MCP_USER_ID` (single-user MCP fallback). Do **not** put `TELEGRAM_BOT_TOKEN` or RabbitMQ
-   credentials on Netlify unless you need them there; the bot/worker host has its own `.env`.
+   `MCP_USER_ID` (single-user MCP fallback), and `RABBITMQ_URL` only if you need bot import events.
+   `MAINTENANCE_CRON_SECRET` authenticates the scheduled maintenance call; without it the endpoint
+   stays disabled and recovery only happens while a pending import page is being polled. Do **not**
+   put `TELEGRAM_BOT_TOKEN` or RabbitMQ credentials on Netlify unless you need them there; the bot
+   host has its own `.env`.
    `npm run build:netlify` runs `npm run deploy:check:netlify` first and fails on missing/invalid
    `DATABASE_URL`, `DIRECT_URL`, `APP_BASE_URL`, or `AUTH_SECRET`.
 
@@ -107,7 +114,10 @@ the `@netlify/plugin-nextjs` plugin.
 5. `APP_BASE_URL` must not have a trailing slash. If your Netlify site name changes, update it and
    redeploy (OAuth registrations and Muse connections are tied to the issuer URL).
 
-## 3. Run the worker + Savi bot (recommended)
+## 3. Run the Savi bot (worker optional)
+
+Full Oracle Cloud Always Free walkthrough (account signup → VM → Docker → `.env` → verify):
+[ORACLE_WORKER.md](ORACLE_WORKER.md).
 
 On an always-on Docker host (Oracle Cloud Always Free ARM VM, home server, Orange Pi):
 
@@ -124,13 +134,16 @@ cp .env.example .env && chmod 600 .env
 docker compose -f docker-compose.worker.yml up -d --build
 ```
 
-- The worker recovers queued/interrupted imports and purges trash/activity rows. This is the
-  durability path if a Netlify Function is killed by a timeout during import.
+By default this starts only the bot. `MAINTENANCE_CRON_SECRET` on Netlify drives the scheduled
+recovery/cleanup pass; the bot processes its own imports in-process and reconciles undelivered
+chat notifications itself.
+
 - The bot long-polls Telegram (outbound-only; no port needed).
 - Use the **session/direct** Supabase URL here, not the transaction pooler.
-- Without this host, the website and search/edit MCP tools work, but an import interrupted by a
-  function timeout stays queued and MCP `import_recipe` may wait longer; keep `waitSeconds` small
-  if you skip it.
+- Without this host, the website and search/edit MCP tools still work.
+- The standalone worker is an optional backstop (`--profile worker` on the same Compose command)
+  for hosts without a Netlify schedule or when you want RabbitMQ outbox retries in a persistent
+  process. Configure `MAINTENANCE_CRON_SECRET` on Netlify instead if you can.
 - If you need RabbitMQ bot events, add a broker and set `RABBITMQ_URL`; it is not required for
   Muse/Savi.
 
@@ -154,7 +167,8 @@ Meta's servers must reach them directly.
 - [ ] `SIGNUP_ENABLED=false` for a personal deployment (preflight warns while open; Netlify env
       is the only source of truth there).
 - [ ] `AUTH_SECRET` is 32+ random characters; `MCP_OAUTH_SIGNING_KEY` is a real RSA key; rotate
-      keys only by deliberately reconnecting Muse.
+      keys only by deliberately reconnecting Muse. `MAINTENANCE_CRON_SECRET` is a separate random
+      value and is only used by the scheduled maintenance call.
 - [ ] Supabase database credentials are only in Netlify/host server environment variables, never
       `NEXT_PUBLIC_*`, the repo, or a browser. The app talks to Postgres server-side only.
 - [ ] Do not expose the Supabase anon/service-role key to clients; this app does not use the

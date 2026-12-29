@@ -4,9 +4,11 @@ import {
   ProfileAvatarForm,
   ProfileDetailsForm,
   ProfileEmailForm,
+  ProfileOfflineForm,
   ProfilePasswordForm,
   ProfileThemeForm,
 } from "@/components/profile-forms";
+import { PwaInstallCard } from "@/components/pwa-install";
 import { UserAvatar } from "@/components/user-avatar";
 import { he } from "@/lib/i18n/he";
 import { requireUser } from "@/server/auth/current-user";
@@ -66,6 +68,16 @@ export default async function ProfileSettingsPage() {
           </div>
           <ProfileThemeForm />
         </section>
+
+        <section className="card flex flex-col gap-3 p-5 md:col-span-2">
+          <div className="flex flex-col gap-1">
+            <h2 className="section-title">{he.offline.title}</h2>
+            <p className="hint">{he.offline.hint}</p>
+          </div>
+          <ProfileOfflineForm enabled={user.offlineEnabled} />
+        </section>
+
+        <PwaInstallCard />
       </div>
     </div>
   );

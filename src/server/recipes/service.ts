@@ -398,6 +398,30 @@ export async function getRecipe(ownerId: string, id: string): Promise<RecipeDeta
 }
 
 /**
+ * Full details of every live recipe the viewer can see in the library: their own recipes plus
+ * recipes filed in folders shared with them. Trashed and archived recipes are excluded because
+ * the offline reader mirrors the library, not the trash. Used to build the device-local snapshot.
+ */
+export async function listRecipesForOffline(ownerId: string): Promise<RecipeDetailDto[]> {
+  const access = await accessibleCategoryContextForUser(ownerId);
+
+  const rows = await prisma.recipe.findMany({
+    where: {
+      AND: [
+        { deletedAt: null, status: { not: "ARCHIVED" } },
+        access.ids.size > 0
+          ? { OR: [{ ownerId }, { categoryId: { in: [...access.ids] } }] }
+          : { ownerId },
+      ],
+    },
+    include: detailInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+
+  return rows.map(toDetail);
+}
+
+/**
  * Bot API lookup: recipe by id without an owner, excluding the trash. A disabled owner's recipe
  * is hidden as well, so the shared bot token cannot keep reading an account an admin revoked.
  */

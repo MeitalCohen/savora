@@ -86,6 +86,7 @@ copyFile("scripts/preflight-deploy.mjs");
 // you have. Tests, ADRs, design docs, and screenshots are still excluded.
 for (const doc of [
   "docs/DEPLOYMENT.md",
+  "docs/ORACLE_WORKER.md",
   "docs/ROADMAP_SAVI_SEPARATION.md",
   "docs/API.md",
   "docs/bot/README.md",

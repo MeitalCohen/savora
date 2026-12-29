@@ -10,6 +10,7 @@ import {
   updateProfileDetails,
   updateUserAvatar,
   updateUserEmail,
+  updateUserOfflineEnabled,
   type ProfileFailure,
   type ProfileMutationResult,
 } from "./profile";
@@ -48,6 +49,23 @@ export async function updateEmailAction(
   const result = await updateUserEmail(user.id, stringField(formData.get("email")));
 
   return finish(result, he.profile.emailSaved);
+}
+
+/**
+ * Saves the offline preference. The caller (profile UI) applies the device-local part
+ * (service worker registration + IndexedDB snapshot) right after this resolves successfully.
+ */
+export async function setOfflineSyncAction(enabled: boolean): Promise<ProfileActionState> {
+  const user = await requireUser();
+  if (typeof enabled !== "boolean") {
+    return { error: he.offline.settingFailed, message: null };
+  }
+
+  const result = await updateUserOfflineEnabled(user.id, enabled);
+  return finish(
+    result,
+    enabled ? he.offline.enabledSaved : he.offline.disabledSaved,
+  );
 }
 
 export async function changePasswordAction(

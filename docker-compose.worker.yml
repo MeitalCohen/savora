@@ -1,13 +1,20 @@
-# Background services for Netlify + Supabase deployments.
+# Savi bot host for Netlify + Supabase deployments (worker is optional).
 #
-# The website/MCP runs on Netlify; these processes need an always-on Docker host and connect to
-# the same Supabase Postgres. On the host, clone this repo and create .env with:
+# The website/MCP runs on Netlify; this process needs an always-on Docker host and connects to
+# the same Supabase Postgres. The website itself now recovers pending imports and runs retention
+# cleans (scheduled Netlify function + polling paths), so normally only the bot is needed here.
+# On the host, clone this repo and create .env with:
 #   DATABASE_URL=<Supabase session/direct URL>   APP_BASE_URL=https://<site>.netlify.app
 #   TELEGRAM_BOT_TOKEN=...  TELEGRAM_BOT_USERNAME=...
 #   RABBITMQ_URL=          (leave empty: no broker is required for Savi/Muse)
 # Then: docker compose -f docker-compose.worker.yml up -d --build
+#
+# The standalone worker container is an optional backstop for RabbitMQ outbox retries or hosts
+# without a scheduled maintenance call. Enable it explicitly:
+#   docker compose -f docker-compose.worker.yml --profile worker up -d --build
 services:
   worker:
+    profiles: ["worker"]
     build: .
     image: savora:local
     container_name: savora-worker
@@ -25,6 +32,7 @@ services:
       disable: true
 
   bot:
+    build: .
     image: savora:local
     container_name: savora-bot
     restart: unless-stopped

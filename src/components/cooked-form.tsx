@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef } from "react";
 
 import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
+import { requestOfflineSync } from "@/lib/offline/client";
 import { addCookingAttemptAction, type RecipeFormState } from "@/server/recipes/actions";
 
 type OutcomeValue = "SUCCESSFUL" | "UNSUCCESSFUL" | "MIXED" | "NOT_RATED";
@@ -25,7 +26,9 @@ export function CookedForm({ recipeId, today }: { recipeId: string; today: strin
   // Resetting the DOM form is an external-system effect; the success flag itself is
   // derived from the action state, so no extra state tracking is needed.
   useEffect(() => {
-    if (justSaved) formRef.current?.reset();
+    if (!justSaved) return;
+    formRef.current?.reset();
+    requestOfflineSync();
   }, [justSaved]);
 
   const hasError = Boolean(state && !justSaved);

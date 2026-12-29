@@ -1,28 +1,19 @@
 /**
- * Import worker.
+ * Standalone maintenance worker (optional backstop).
  *
- * The website processes imports in-process via `after()`, which is fast but best-effort. This
- * loop is the durability backstop: it picks up jobs that were never started (QUEUED) or were
- * interrupted mid-flight (stale RUNNING) and runs the same pipeline. No Redis, no extra
- * infrastructure — the `ImportJob` table is the queue, and the pipeline's atomic claim
- * guarantees a job is never processed twice.
+ * The website now handles the same maintenance work itself: recovery runs while a pending import
+ * is being polled and from the scheduled `/api/cron/maintenance` endpoint, and retention sweeps
+ * run on the relevant pages plus that endpoint. This loop remains for self-hosted deployments
+ * that want an always-on process (and for RabbitMQ outbox retries when no scheduler is set up).
+ * The shared pass lives in `src/server/maintenance/service.ts`.
  *
  *   npm run worker
  */
 import "dotenv/config";
 
 import { prisma } from "@/server/db";
-import { purgeOldActivity } from "@/server/activity/service";
-import { processImportJob } from "@/server/import/pipeline";
 import { closeRabbitMqEventPublisher } from "@/server/events/rabbitmq";
-import { processPendingBotImportEvents } from "@/server/events/service";
-import { findNextPendingJob } from "@/server/import/service";
-import { processConversationImport } from "@/server/import/conversation/processor";
-import {
-  findNextPendingConversationImport,
-  purgeExpiredConversationImports,
-} from "@/server/import/conversation/service";
-import { purgeExpiredTrash } from "@/server/recipes/service";
+import { runMaintenancePass } from "@/server/maintenance/service";
 
 const POLL_INTERVAL_MS = positiveInt(process.env.WORKER_POLL_INTERVAL_MS, 2_000);
 const STALE_AFTER_MS = positiveInt(process.env.WORKER_STALE_AFTER_MS, 120_000);
@@ -44,42 +35,31 @@ async function main(): Promise<void> {
     let handled = false;
 
     try {
-      const job = await findNextPendingJob(new Date(Date.now() - STALE_AFTER_MS));
+      const startedAt = Date.now();
+      const result = await runMaintenancePass({
+        staleAfterMs: STALE_AFTER_MS,
+      });
 
-      if (job) {
-        const startedAt = Date.now();
-        await processImportJob(job.id, { allowStaleMs: STALE_AFTER_MS });
-        console.log(`[worker] ${job.id} finished in ${Date.now() - startedAt}ms`);
+      if (result.importJobs.length > 0 || result.conversationImports.length > 0) {
         handled = true;
-      }
-      const purged = await purgeExpiredTrash();
-      if (purged > 0) console.log(`[worker] purged ${purged} expired trashed recipe(s)`);
-
-      const conversationImport = await findNextPendingConversationImport(
-        new Date(Date.now() - STALE_AFTER_MS),
-      );
-      if (conversationImport) {
-        const startedAt = Date.now();
-        await processConversationImport(conversationImport.id, { allowStaleMs: STALE_AFTER_MS });
         console.log(
-          `[worker] conversation import ${conversationImport.id} finished in ${Date.now() - startedAt}ms`,
+          `[worker] processed ${result.importJobs.length} import job(s) and ${result.conversationImports.length} conversation import(s) in ${Date.now() - startedAt}ms`,
         );
-        handled = true;
       }
 
-      const purgedConversations = await purgeExpiredConversationImports();
-      if (purgedConversations > 0) {
-        console.log(`[worker] purged ${purgedConversations} expired conversation import(s)`);
+      if (result.purged.trash > 0) {
+        console.log(`[worker] purged ${result.purged.trash} expired trashed recipe(s)`);
+      }
+      if (result.purged.conversationImports > 0) {
+        console.log(
+          `[worker] purged ${result.purged.conversationImports} expired conversation import(s)`,
+        );
+      }
+      if (result.purged.activity > 0) {
+        console.log(`[worker] purged ${result.purged.activity} old activity row(s)`);
       }
 
-      const purgedActivity = await purgeOldActivity();
-      if (purgedActivity > 0) {
-        console.log(`[worker] purged ${purgedActivity} old activity row(s)`);
-      }
-
-      // Retry bot import events that could not be published to RabbitMQ (and recover rows stuck
-      // in SENDING after a crash).
-      const events = await processPendingBotImportEvents();
+      const events = result.botEvents;
       if (events.published > 0 || events.failed > 0 || events.retrying > 0) {
         console.log(
           `[worker] bot events: published ${events.published}, retrying ${events.retrying}, failed ${events.failed}`,

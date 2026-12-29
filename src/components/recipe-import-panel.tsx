@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { ImportStage } from "@/generated/prisma/enums";
 
 import { he } from "@/lib/i18n/he";
+import { requestOfflineSyncAfterNavigation } from "@/lib/offline/client";
 import {
   getInlineImportStatusAction,
   submitInlineImportAction,
@@ -109,6 +110,7 @@ export function RecipeImportPanel({
         if (status.status === "COMPLETED") {
           if (status.recipeId) {
             navigating = true;
+            requestOfflineSyncAfterNavigation();
             router.push(`/recipes/${status.recipeId}/edit`);
             return;
           }
@@ -195,6 +197,7 @@ export function RecipeImportPanel({
         setPasteError(result.message);
         return;
       }
+      requestOfflineSyncAfterNavigation();
       router.push(`/recipes/${result.recipeId}/edit`);
     } catch {
       setPasteError(he.errors.genericBody);

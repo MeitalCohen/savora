@@ -126,8 +126,18 @@ if (value("SEED_USERNAME") === "" || value("SEED_PASSWORD") === "") {
 if (value("TELEGRAM_BOT_USERNAME") === "") {
   warn(
     "TELEGRAM_BOT_USERNAME",
-    "is not set; the website's Telegram connect link will be incomplete (Savi itself runs on the worker host).",
+    "is not set; the website's Telegram connect link will be incomplete (Savi itself runs on the bot host).",
   );
+}
+
+const maintenanceSecret = value("MAINTENANCE_CRON_SECRET") || value("CRON_SECRET");
+if (isPlaceholder(maintenanceSecret)) {
+  warn(
+    "MAINTENANCE_CRON_SECRET",
+    "is not set; the scheduled maintenance function will skip. Set it (openssl rand -base64 32) so stale imports and retention sweeps run without the worker.",
+  );
+} else {
+  ok("MAINTENANCE_CRON_SECRET");
 }
 
 if (value("DEEPSEEK_API_KEY") === "" || isPlaceholder(value("DEEPSEEK_API_KEY"))) {

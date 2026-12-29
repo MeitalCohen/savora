@@ -4,9 +4,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { he } from "@/lib/i18n/he";
+import { clearOfflineData } from "@/lib/offline/client";
 import { logoutAction } from "@/server/auth/actions";
 
 import { AppMark } from "./app-mark";
+import { PwaInstallMenuItem } from "./pwa-install";
 import { ThemeMenuToggle } from "./theme-toggle";
 import { UserAvatar } from "./user-avatar";
 
@@ -36,6 +38,7 @@ export function AppHeader({
 }) {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -178,14 +181,33 @@ export function AppHeader({
                     {he.nav.admin}
                   </a>
                 ) : null}
+                <PwaInstallMenuItem onDone={() => setAccountOpen(false)} />
                 <div className="mt-1 border-t border-line pt-1">
                   <ThemeMenuToggle />
                 </div>
-                <form action={logoutAction} role="none" className="mt-1 border-t border-line pt-1">
+                <form
+                  role="none"
+                  className="mt-1 border-t border-line pt-1"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (loggingOut) return;
+                    setLoggingOut(true);
+                    // Explicit sign-out also removes the device-local recipe copy. Skip that
+                    // cleanup while offline: sign-out itself cannot complete without the server,
+                    // and the cached copy is still what lets the user read recipes right now.
+                    const cleanup = navigator.onLine
+                      ? clearOfflineData().catch(() => undefined)
+                      : Promise.resolve();
+                    void cleanup.finally(() => {
+                      void logoutAction().catch(() => undefined);
+                    });
+                  }}
+                >
                   <button
                     type="submit"
                     role="menuitem"
-                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-danger hover:bg-danger-soft focus-visible:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-danger"
+                    disabled={loggingOut}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-danger hover:bg-danger-soft focus-visible:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-danger disabled:opacity-60"
                   >
                     <LogoutIcon className="size-5" />
                     {he.nav.logout}

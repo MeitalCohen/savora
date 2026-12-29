@@ -132,6 +132,19 @@ Facebook, so import channels and source adapters can be layered on without rewri
   Per-user personal tokens remain for clients that only support bearer tokens, and an optional
   `MCP_TOKEN` + `MCP_USER_ID` env pair remains a single-user fallback. No native WhatsApp adapter or
   new container is required. Setup and the copy-paste Muse prompt: [docs/mcp.md](docs/mcp.md).
+- **Offline reading**: the profile page has a **"שמירת המתכונים במכשיר"** switch. When it is on,
+  the browser registers a service worker, caches the standalone `/offline` reader, and stores a
+  full snapshot of every recipe visible to the user (own + shared folders, with ingredients,
+  steps, sources, and cooking history) in **IndexedDB**. With no network, any app link falls back
+  to that cached reader with search, folder filtering, favorites, and recipe pages. The
+  `User.offlineEnabled` column stores only the preference; the snapshot and its refresh timestamp
+  live on the device. Disabling the switch removes the device-local snapshot; the service worker
+  stays registered so an installed app can still open the offline reader's empty state.
+- **Installable Android app (PWA)**: `/manifest.webmanifest` plus standard and maskable icons let
+  Chrome install Savora to the home screen and launch it fullscreen, without browser chrome. The
+  service worker is registered on every page for installability and the offline reader shell; the
+  recipe snapshot is still opt-in. An install button appears in **Settings → Profile**, and in the
+  account menu while Chrome is offering installation.
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
   "missing information" banner instead of being guessed. That applies equally to imports.
 
@@ -155,7 +168,8 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/import/conversation/[id]` | Review an AI conversation import: candidates, versions, and proposals |
 | `/settings/telegram` | Connect/disconnect the Telegram bot; generate a one-time link code |
 | `/settings/mcp` | Connect Muse through OAuth 2.1 (connected apps) and create/revoke personal MCP tokens |
-| `/settings/profile` | Change avatar, username/display name, email, and password |
+| `/settings/profile` | Change avatar, username/display name, email, password, and offline-saving switch |
+| `/offline` | Standalone cached reader: library, folders, search, and read-only recipe pages |
 | `/trash` | Removed recipes, restore, or delete forever (auto-purged after the retention window) |
 | `/folders` | Folder tree: create/rename/delete folders and subfolders, file recipes |
 | `/contact` | Contact / report an issue and the user's own request history |
@@ -167,6 +181,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/admin/requests` | Request Center: all user issue reports with filters, statuses, and notes |
 | `/admin/ai-usage` | DeepSeek token usage and estimated cost dashboard |
 | `/api/health` | Health probe for the container |
+| `/api/offline/snapshot` | Signed-in full recipe/folder snapshot used to refresh the device copy (only when offline saving is enabled) |
 | `/api/mcp` | MCP server (Streamable HTTP) for Meta Muse / AI clients; recipes only; OAuth 2.1 or personal tokens |
 | `/api/mcp-auth/*` | OAuth 2.1 authorization server for Muse: discovery, DCR/CIMD, consent, token, revoke |
 | `/api/bots/import` | Bot API: start an import, return the pre-allocated recipe id (202) |
@@ -336,8 +351,10 @@ prisma7.config.ts          # Prisma 7 config (schema path + DATABASE_URL)
 src/
   app/
     layout.tsx             # <html lang="he" dir="rtl">, global styles
+    manifest.ts            # web app manifest (installable Android app / PWA)
     login/page.tsx         # public sign-in
     signup/page.tsx        # public registration
+    offline/page.tsx       # static offline reader shell, cached by the service worker
     (app)/                 # authenticated route group
       layout.tsx           # nav shell; requireUser() guard
       page.tsx             # library
@@ -355,10 +372,13 @@ src/
     api/bots/              # bot HTTP API (import, recipes, folders, chats, shopping lists)
     api/mcp/route.ts       # remote MCP server for Meta Muse / AI clients
     api/mcp-auth/          # OAuth 2.1 authorization server for Muse
+    api/offline/           # offline snapshot endpoint for the device copy
     api/well-known/        # OAuth discovery metadata (rewritten from /.well-known)
   components/              # server components + client forms
   lib/
     i18n/he.ts             # every user-facing string
+    offline/               # IndexedDB snapshot store, sync client, offline query helpers
+    pwa/                   # beforeinstallprompt state for the install buttons
     quantity.ts            # deterministic quantity parsing ("1/2" -> 0.5, "חופן" -> unknown)
     dates.ts               # Asia/Jerusalem-safe date helpers
     categories.ts          # folder helpers
@@ -377,7 +397,11 @@ src/
     activity/              # activity feed + retention
     contact/               # issue reports / request center
     mcp/                   # MCP tools + OAuth helpers
+    offline/               # builds the snapshot of recipes visible to one user
     (Vitest tests are co-located next to the code they cover.)
+public/
+  sw.js                    # offline service worker (shell cache + navigation fallback)
+  icons/                   # PWA icons (any-size + maskable variants)
 bot/
   src/                     # standalone Telegram bot process (polling by default, optional webhook); see docs/bot/README.md
     core/                  # channel-neutral router, commands, callbacks, sessions
@@ -457,9 +481,9 @@ Rules encoded in the schema and services:
   future re-import can never silently overwrite the user's edits.
 - `BotImportEvent` is the durable outbox row for a bot import (one per BOT job): created at
   submission, claimed with `PENDING -> SENDING`, published to RabbitMQ with publisher confirms when
-  the job reaches a terminal status, and retried by the worker. Subscriber registration lives in
-  RabbitMQ (each bot declares a durable queue and binds it to the exchange), so the site stores no
-  subscriber list.
+  the job reaches a terminal status, and retried by the maintenance pass. Subscriber registration
+  lives in RabbitMQ (each bot declares a durable queue and binds it to the exchange), so the site
+  stores no subscriber list.
 - Imports allocate the future recipe id as the `ImportJob.id` (`recipe.id = job.id`), which is what
   lets the bot API return a real recipe id before extraction finishes.
 - Enums (`RecipeStatus`, `CookingOutcome`, `AccessStatus`, …) are real Prisma enums; PostgreSQL
@@ -572,17 +596,30 @@ clients. The import page offers a **paste** path for those cases:
 ### How a job survives a restart
 
 `ImportJob` is the queue. Submitting schedules the pipeline with Next's `after()` (response is
-immediate), and `npm run worker` runs the same pipeline for jobs that were queued or interrupted:
+immediate); the job stays in the database if that best-effort handler dies.
+
+Recovery and cleanup now run inside the website's maintenance pass
+(`src/server/maintenance/service.ts`):
+
+- **Polling paths recover their own job.** The import progress pages, the inline status action,
+  MCP `get_recipe`, and the bot API status endpoint reclaim a queued or stale run when a client
+  is still watching it (the pipeline's atomic claim prevents duplicate work).
+- **Scheduled pass.** Netlify's scheduled function (`netlify/functions/maintenance.mts`) calls
+  `/api/cron/maintenance` every 5 minutes, authenticated with `MAINTENANCE_CRON_SECRET`. It
+  recovers queued/stale URL and conversation imports, purges expired trash, conversation imports,
+  and activity rows, and retries due RabbitMQ bot events when configured.
+- **Pages sweep too.** `/trash` purges expired recipes, the admin layout purges old activity, and
+  `/import` purges old conversation imports, so retention works even with no scheduler.
+
+A standalone `npm run worker` still wraps the same pass for self-hosted deployments and for
+hosts without a scheduler:
 
 ```bash
 npm run worker     # polls every WORKER_POLL_INTERVAL_MS, reclaims jobs stale for WORKER_STALE_AFTER_MS
 ```
 
-The same loop also purges trashed recipes whose retention window has passed; the `/trash` page
-sweeps on load as well, so deletions happen even when the worker is not running.
-
-A single atomic `updateMany` is the claim, so the website and the worker never process the same
-job twice. Compose runs the worker as a second service.
+The Netlify path can run the Savi bot alone (`docker-compose.worker.yml` starts only the bot by
+default; add `--profile worker` to include the worker backstop).
 
 ### Bot HTTP API
 
@@ -598,8 +635,9 @@ and [ADR 0008](docs/adr/0008-rabbitmq-bot-events.md).
   bot surface grows.
 - **Async import:** `POST /api/bots/import` with `{ url, userId }` returns `202 { recipeId, status:
   "queued" }` immediately. The id is pre-allocated (`ImportJob.id`) and becomes the recipe id; the
-  pipeline runs via `after()` and the worker still recovers it. Fetching the id while pending returns
-  `202`; after a failed import it returns `404` with the import error.
+  pipeline runs via `after()` and the website's maintenance pass recovers it (polling the status
+  endpoint also wakes a pending job). Fetching the id while pending returns `202`; after a failed
+  import it returns `404` with the import error.
 - **Recipes:** `GET /api/bots/recipes` searches/lists (title, ingredient, folder, favorites, sort,
   pagination); `GET /api/bots/recipes/:id` returns the full recipe detail, sources, `folder`, and
   `links: { origin, recipe }`; `PATCH` edits; `DELETE` trashes; `/approve`, `/restore`, `/cook`
@@ -618,10 +656,10 @@ and [ADR 0008](docs/adr/0008-rabbitmq-bot-events.md).
   subscriber registry. Website and Telegram imports never publish events.
 - **Delivery durability:** a `BotImportEvent` outbox row is created at submission, claimed with
   `PENDING -> SENDING`, and marked `PUBLISHED` only after RabbitMQ confirms the persistent publish.
-  Failures retry with 30 s doubling backoff (5 attempts, then `FAILED`); the worker retries due rows
-  and recovers stale claims. Publishing is at-least-once, so bots should dedupe on `jobId` +
-  `event`. Set `RABBITMQ_URL` to enable events; without it imports still work but no bot events are
-  produced.
+  Failures retry with 30 s doubling backoff (5 attempts, then `FAILED`); the maintenance pass
+  (scheduled endpoint or optional worker) retries due rows and recovers stale claims. Publishing is
+  at-least-once, so bots should dedupe on `jobId` + `event`. Set `RABBITMQ_URL` to enable events;
+  without it imports still work but no bot events are produced.
 
 ### SSRF protection
 
@@ -749,8 +787,10 @@ candidates, and verifies both recipes appear in the library with no browser erro
 Two supported paths:
 
 - **Netlify + Supabase (free-friendly):** website, MCP server, and OAuth on Netlify; PostgreSQL on
-  Supabase; the import worker and Savi Telegram bot on a small always-on Docker host
-  (`docker-compose.worker.yml`). Step-by-step: **[docs/NETLIFY_SUPABASE.md](docs/NETLIFY_SUPABASE.md)**.
+  Supabase; Savi Telegram bot on a small always-on Docker host (`docker-compose.worker.yml`). The
+  website handles import recovery and retention sweeps itself (request-triggered plus the Netlify
+  scheduled function), so the standalone worker is optional. Step-by-step:
+  **[docs/NETLIFY_SUPABASE.md](docs/NETLIFY_SUPABASE.md)**.
 - **Self-hosted Docker (Oracle Always Free ARM / home server / Orange Pi):** the full Compose stack
   with PostgreSQL, app, worker, Savi, and RabbitMQ. Step-by-step:
   **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
@@ -794,9 +834,9 @@ Automated deployment and backups:
   empty, and builds Next.js (see `netlify.toml`).
 - [`scripts/backup-db.sh`](scripts/backup-db.sh) takes a consistent PostgreSQL backup (`pg_dump`)
   and keeps the newest snapshots in `backups/`.
-- The Netlify + Supabase path uses a free `*.netlify.app` HTTPS URL and Supabase Postgres; worker +
-  Savi run on an always-on Docker host (`docker-compose.worker.yml`). The optional `cloudflared`
-  Compose profile is **development/testing only**.
+- The Netlify + Supabase path uses a free `*.netlify.app` HTTPS URL and Supabase Postgres; Savi runs
+  on an always-on Docker host (`docker-compose.worker.yml`) and the worker is an optional backstop.
+  The optional `cloudflared` Compose profile is **development/testing only**.
 
 - PostgreSQL lives in the `postgres-data` volume, so rebuilding the image never touches your data.
 - Migrations run automatically on container start (`prisma migrate deploy`).
@@ -906,8 +946,9 @@ Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
 - Shopping lists have no archive or completed-trip history (delete a list when the trip is done) and
   no print/share output yet. The same ingredient from two recipes stays on two lines, each
   attributed, because quantities are not summed or converted across units.
-- Expired trash is purged when the worker runs or when `/trash` is opened; with neither running, a
-  trashed recipe lingers a little longer (never the other way around).
+- Expired trash is purged by the maintenance pass, when `/trash` is opened, and by the scheduled
+  Netlify function; with none of these running, a trashed recipe lingers a little longer (never the
+  other way around).
 - Facebook: public posts only; a public page embeds only a few top comments, so an author's recipe
   in a deeper comment needs the paste fallback (or an authorized Graph API path), and Facebook can
   change its markup at any time (that degrades to `PARTIAL`/`CAPTION_UNAVAILABLE`).
@@ -923,9 +964,11 @@ Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
   sign-ins until the 15-minute window expires. Put per-IP limits at the reverse proxy for
   internet-facing deployments.
 - No photos, tags, or duplicate detection yet; organization is by folders, favorites, and search.
-- Netlify/serverless deployments cannot run the Savi long-polling bot or the import recovery
-  worker; keep `docker-compose.worker.yml` on an always-on host for reliable imports. Login/OAuth
-  rate limits are in-memory per instance, and free Supabase projects can pause when idle.
+- Netlify/serverless deployments cannot run the Savi long-polling bot, so keep
+  `docker-compose.worker.yml` on an always-on host for the bot. Import recovery and cleanup run on
+  Netlify via polling paths and the scheduled maintenance function (`MAINTENANCE_CRON_SECRET`);
+  the standalone worker container is an optional backstop. Login/OAuth rate limits are in-memory
+  per instance, and free Supabase projects can pause when idle.
 - The Docker image is ~1.6GB because it keeps dev dependencies (the Prisma CLI is needed for
   `migrate deploy` and `db seed`); `output: "standalone"` is the future size optimization.
 - Dependency advisories are handled with npm `overrides` plus one `patch-package` patch:
