@@ -1,17 +1,34 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { he } from "@/lib/i18n/he";
 import { signupAction, type SignupState } from "@/server/auth/actions";
 
+import { SignupApprovalDialog } from "./signup-approval-dialog";
+
 const initialState: SignupState = { error: null };
 
 export function SignupForm({ next }: { next?: string }) {
-  const [state, formAction, pending] = useActionState(signupAction, initialState);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalKey, setApprovalKey] = useState(0);
+
+  const [state, formAction, pending] = useActionState(
+    async (previous: SignupState, formData: FormData) => {
+      const result = await signupAction(previous, formData);
+      if (result.approvalRequired) {
+        // A fresh attempt remounts the dialog, clearing any previous "sent" / error state.
+        setApprovalKey((key) => key + 1);
+        setApprovalOpen(true);
+      }
+      return result;
+    },
+    initialState,
+  );
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <>
+      <form action={formAction} className="flex flex-col gap-4">
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
       <div>
@@ -73,9 +90,28 @@ export function SignupForm({ next }: { next?: string }) {
         </p>
       ) : null}
 
+      {state.approvalRequired ? (
+        <button
+          type="button"
+          className="btn-secondary w-full"
+          onClick={() => setApprovalOpen(true)}
+        >
+          {he.signup.approval.title}
+        </button>
+      ) : null}
+
       <button type="submit" className="btn-primary w-full" disabled={pending}>
         {pending ? he.signup.submitting : he.signup.submit}
       </button>
-    </form>
+      </form>
+
+      <SignupApprovalDialog
+        key={approvalKey}
+        open={approvalOpen}
+        email={state.email ?? ""}
+        username={state.username ?? ""}
+        onClose={() => setApprovalOpen(false)}
+      />
+    </>
   );
 }

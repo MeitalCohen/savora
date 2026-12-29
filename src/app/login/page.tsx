@@ -8,7 +8,6 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { he } from "@/lib/i18n/he";
 import { getCurrentUser } from "@/server/auth/current-user";
 import { sanitizeNextPath } from "@/server/auth/redirect";
-import { isSignupEnabled } from "@/server/auth/signup-policy";
 
 export const metadata: Metadata = { title: he.login.title };
 
@@ -23,7 +22,6 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
 
   const signupHref =
     nextPath === "/" ? "/signup" : `/signup?next=${encodeURIComponent(nextPath)}`;
-  const signupEnabled = isSignupEnabled();
 
   return (
     <main className="relative flex flex-1 flex-col px-4 py-8 sm:py-12">
@@ -81,17 +79,15 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
 
             <LoginForm next={nextPath} />
 
-            {signupEnabled ? (
-              <p className="mt-5 text-center text-sm text-muted">
-                {he.login.noAccount}{" "}
-                <Link
-                  href={signupHref}
-                  className="font-medium text-accent underline-offset-2 hover:underline"
-                >
-                  {he.login.signupLink}
-                </Link>
-              </p>
-            ) : null}
+            <p className="mt-5 text-center text-sm text-muted">
+              {he.login.noAccount}{" "}
+              <Link
+                href={signupHref}
+                className="font-medium text-accent underline-offset-2 hover:underline"
+              >
+                {he.login.signupLink}
+              </Link>
+            </p>
           </section>
         </div>
       </div>

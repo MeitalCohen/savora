@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { he } from "@/lib/i18n/he";
@@ -11,10 +12,18 @@ import { registerUser } from "./register";
 import { sanitizeNextPath } from "./redirect";
 import { emailSchema } from "./schema";
 import { createSession, destroySession } from "./session";
+import { createSignupApprovalRequest } from "./signup-request";
 import { isSignupEnabled } from "./signup-policy";
 
 export type LoginState = { error: string | null };
-export type SignupState = { error: string | null };
+export type SignupState = {
+  error: string | null;
+  /** Set when signup is closed so the form can open the admin-approval request dialog. */
+  approvalRequired?: boolean;
+  email?: string;
+  username?: string;
+};
+export type SignupApprovalState = { error: string | null; sent: boolean };
 
 export async function loginAction(
   _previousState: LoginState,
@@ -50,7 +59,14 @@ export async function signupAction(
   _previousState: SignupState,
   formData: FormData,
 ): Promise<SignupState> {
-  if (!isSignupEnabled()) return { error: he.signup.disabled };
+  if (!isSignupEnabled()) {
+    return {
+      error: he.signup.disabled,
+      approvalRequired: true,
+      email: stringField(formData.get("email")).trim().slice(0, 254),
+      username: stringField(formData.get("username")).trim().slice(0, 30),
+    };
+  }
 
   const result = await registerUser({
     email: stringField(formData.get("email")),
@@ -71,6 +87,43 @@ export async function signupAction(
 
   await createSession(result.userId);
   redirect(sanitizeNextPath(formData.get("next")));
+}
+
+/**
+ * Public (unauthenticated) request for an account while `SIGNUP_ENABLED=false`. It creates the
+ * same kind of ticket the contact form creates, with the email in the subject/message so the
+ * admin can follow up. The account itself is still never created here.
+ */
+export async function requestSignupApprovalAction(
+  _previousState: SignupApprovalState,
+  formData: FormData,
+): Promise<SignupApprovalState> {
+  try {
+    const userAgent = (await headers()).get("user-agent")?.slice(0, 500) ?? null;
+    const result = await createSignupApprovalRequest({
+      email: stringField(formData.get("email")),
+      username: stringField(formData.get("username")),
+      note: stringField(formData.get("note")),
+      userAgent,
+    });
+
+    if (!result.ok) {
+      return {
+        error:
+          result.reason === "invalidEmail"
+            ? he.signup.approval.emailInvalid
+            : result.reason === "accountExists"
+              ? he.signup.approval.accountExists
+              : he.signup.approval.signupOpen,
+        sent: false,
+      };
+    }
+
+    return { error: null, sent: true };
+  } catch (error) {
+    console.error("[signup] could not create approval request", error);
+    return { error: he.signup.approval.failed, sent: false };
+  }
 }
 
 export async function logoutAction(): Promise<void> {

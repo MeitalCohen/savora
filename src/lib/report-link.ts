@@ -10,6 +10,7 @@ export const ISSUE_REPORT_SOURCES = [
   "ERROR_PAGE",
   "IMPORT",
   "CONVERSATION_IMPORT",
+  "SIGNUP",
 ] as const;
 
 export type IssueReportSource = (typeof ISSUE_REPORT_SOURCES)[number];

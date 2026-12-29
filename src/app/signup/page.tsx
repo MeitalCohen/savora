@@ -23,29 +23,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
 
   const loginHref =
     nextPath === "/" ? "/login" : `/login?next=${encodeURIComponent(nextPath)}`;
-
-  if (!isSignupEnabled()) {
-    return (
-      <AuthShell>
-        <div className="mb-6">
-          <div className="flex items-center gap-3">
-            <AppMark className="size-10 shrink-0" />
-            <span className="text-base font-semibold text-ink">{he.app.name}</span>
-          </div>
-          <h1 className="mt-4 text-xl font-semibold text-ink">{he.signup.title}</h1>
-        </div>
-        <p className="text-sm text-muted">{he.signup.disabled}</p>
-        <p className="mt-5 text-center text-sm text-muted">
-          <Link
-            href={loginHref}
-            className="font-medium text-accent underline-offset-2 hover:underline"
-          >
-            {he.signup.loginLink}
-          </Link>
-        </p>
-      </AuthShell>
-    );
-  }
+  const signupEnabled = isSignupEnabled();
 
   return (
     <AuthShell>
@@ -57,6 +35,14 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
         <h1 className="mt-4 text-xl font-semibold text-ink">{he.signup.title}</h1>
         <p className="mt-1 text-sm text-muted">{he.signup.subtitle}</p>
       </div>
+      {!signupEnabled ? (
+        <p
+          role="status"
+          className="mb-4 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning"
+        >
+          {he.signup.disabled}
+        </p>
+      ) : null}
       <SignupForm next={nextPath} />
       <p className="mt-5 text-center text-sm text-muted">
         {he.signup.haveAccount}{" "}

@@ -157,7 +157,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | Route | Purpose |
 | --- | --- |
 | `/login` | Sign-in (disabled accounts are refused) |
-| `/signup` | Registration (open by default; set `SIGNUP_ENABLED=false` for a private site) |
+| `/signup` | Registration (open by default; when `SIGNUP_ENABLED=false`, submitting shows an error and offers an admin approval request by email) |
 | `/` | Library: list, search, outcome filter, sort |
 | `/recipes/new` | Create a recipe manually, import from a link, or import from an AI conversation |
 | `/recipes/[id]` | Recipe detail, cooking summary, "I cooked this", history |
@@ -933,8 +933,11 @@ Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
 - Accounts: the first site admin is created automatically on first start from `SEED_*` (or
   manually with `npm run db:seed`), and additional users can register at `/signup`. Registration
   is **open by default** — anyone who can reach the site can create an account. Set
-  `SIGNUP_ENABLED=false` for a personal/private deployment (the login page hides the sign-up link
-  and the server action rejects registrations); the preflight warns while it is left open.
+  `SIGNUP_ENABLED=false` for a personal/private deployment (the server action rejects
+  registrations); the preflight warns while it is left open. When closed, the signup form still
+  renders: a submit returns an error and opens an approval-request dialog that creates an admin
+  Request Center ticket with the visitor's email. Approving still means opening signup or handling
+  the account manually; the request itself never creates an account.
   Admins can view, disable/enable, reset passwords, and delete accounts, but cannot grant or revoke
   admin from the UI. Disabling bumps `sessionVersion`, so re-enabling does not restore sessions
   issued before the disable.
