@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/server/db";
+import { HEBREW_CAPTION } from "@/server/import/test-fixtures";
 import { processImportJob } from "@/server/import/pipeline";
 import { createMcpToken, revokeMcpToken } from "@/server/mcp/tokens";
 
@@ -489,6 +490,83 @@ describe("MCP tools", () => {
       });
       expect(result.isError).toBe(true);
       expect(parsePayload(result)).toMatchObject({ error: { code: "INVALID_URL" } });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("imports a recipe from pasted text without creating an import job", async () => {
+    const client = await connectClient();
+    try {
+      const result = await client.callTool({
+        name: "import_recipe",
+        arguments: { text: HEBREW_CAPTION },
+      });
+      expect(result.isError).toBeFalsy();
+      const payload = parsePayload(result);
+      expect(payload.status).toBe("completed");
+      const recipe = payload.recipe as Record<string, unknown>;
+      expect(recipe.title).toBe("מתכון ללחמניות בשר הכי יפות וטעימות בעולם");
+      expect(recipe.status).toBe("NEEDS_REVIEW");
+
+      expect(await prisma.importJob.count()).toBe(0);
+      expect(processImportJob).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("records the optional sourceUrl for a text import", async () => {
+    const client = await connectClient();
+    try {
+      const result = await client.callTool({
+        name: "import_recipe",
+        arguments: {
+          text: HEBREW_CAPTION,
+          sourceUrl: "https://www.facebook.com/reel/2235307077343513",
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      const recipeId = (parsePayload(result).recipe as Record<string, unknown>).id as string;
+
+      const source = await prisma.recipeSource.findFirstOrThrow({ where: { recipeId } });
+      expect(source.sourceType).toBe("COMMENT");
+      expect(source.sourceUrl).toBe("https://www.facebook.com/reel/2235307077343513");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("rejects a text import that is too short", async () => {
+    const client = await connectClient();
+    try {
+      const result = await client.callTool({
+        name: "import_recipe",
+        arguments: { text: "קצר מדי" },
+      });
+      expect(result.isError).toBe(true);
+      expect(parsePayload(result)).toMatchObject({ error: { code: "INVALID_REQUEST" } });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("requires exactly one of url or text", async () => {
+    const client = await connectClient();
+    try {
+      const both = await client.callTool({
+        name: "import_recipe",
+        arguments: {
+          url: "https://www.loveandlemons.com/granola/",
+          text: HEBREW_CAPTION,
+        },
+      });
+      expect(both.isError).toBe(true);
+      expect(parsePayload(both)).toMatchObject({ error: { code: "INVALID_REQUEST" } });
+
+      const neither = await client.callTool({ name: "import_recipe", arguments: {} });
+      expect(neither.isError).toBe(true);
+      expect(parsePayload(neither)).toMatchObject({ error: { code: "INVALID_REQUEST" } });
     } finally {
       await client.close();
     }

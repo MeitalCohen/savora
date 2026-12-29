@@ -200,7 +200,7 @@ All tools are owner-scoped to the authenticated user; there is no `userId` argum
 | --- | --- | --- |
 | `search_recipes` | Search the library by title, ingredient, or folder name, or list all recipes. | Args: `query?`, `folder?` (id, `all`, `none`), `favorites?`, `outcome?`, `sort?`, `page?`, `pageSize?`. Returns summaries plus `recipeUrl`. |
 | `get_recipe` | Return the full recipe (ingredients, steps, sources, times, notes, links). | If the id belongs to a running import, returns `{ status: "queued" \| "running" }`; failed imports return `IMPORT_FAILED` with details. |
-| `import_recipe` | Start importing from a public `http(s)` URL. | Args: `url`, `waitSeconds?` (0–60, default 20). Returns the pre-allocated `recipeId`, status, and `recipeUrl`. |
+| `import_recipe` | Add a recipe from a public `http(s)` URL or from pasted recipe text. | Args: exactly one of `url` or `text`, plus `sourceUrl?` (for text) and `waitSeconds?` (0–60, default 20, URL only). URL imports return the pre-allocated `recipeId`, status, and `recipeUrl`; text imports save synchronously and return `{ status: "completed", recipe, links }`. |
 | `update_recipe` | Partial edit; only supplied fields change. | `ingredients`/`steps`, when supplied, replace the whole array. Supports `title`, `description`, `status`, `language`, times, `servings`, `difficulty`, `notes`, `sourceUrl`, `folderId`, `folderName` (create/reuse; wins over `folderId`), `favorite`, `ingredients`, `steps`. |
 | `approve_recipe` | Confirm a `DRAFT`/`NEEDS_REVIEW` recipe as `READY`. | Idempotent. |
 | `record_cook` | Record a cooking attempt. | `outcome` (default `SUCCESSFUL`), `rating` 1–5, `cookedAt` (`YYYY-MM-DD` or ISO), `notes`, `changesMade`. |
@@ -216,6 +216,11 @@ Folders and shopping lists are not exposed over MCP yet; the REST bot API alread
 
 ## 4. Import behaviour
 
+`import_recipe` accepts exactly one of `url` or `text`; sending both or neither returns an
+`INVALID_REQUEST` tool error.
+
+### URL imports
+
 `import_recipe` uses the same `submitImport` seam as the website, Telegram bot, and REST bot API.
 It creates an `ImportJob` with `inputChannel = BOT`; the recipe id is pre-allocated and equals the
 job id. Imported recipes are saved as `NEEDS_REVIEW` drafts — use `update_recipe` and
@@ -230,6 +235,17 @@ job id. Imported recipes are saved as `NEEDS_REVIEW` drafts — use `update_reci
   standalone worker remains the crash-recovery path.
 - A failed/blocked import returns `IMPORT_FAILED` with `errorCode` and `errorMessage`.
 - MCP does not consume RabbitMQ events; polling `get_recipe` is enough and needs no broker.
+
+### Text imports
+
+When the user gives the recipe in words (ingredients and steps) instead of a link, call
+`import_recipe` with `text` (20–20,000 characters) and optionally `sourceUrl`. The call uses the
+same deterministic pasted-text parser as the website's paste box, creates a `NEEDS_REVIEW` draft
+synchronously, and returns `{ status: "completed", recipe, links }` immediately — no `ImportJob`,
+no `waitSeconds`, and no `get_recipe` polling. `sourceUrl` is validated and recorded as the
+recipe's source. Text that is too short, too long, or has an invalid `sourceUrl` returns
+`INVALID_REQUEST` with the parser's message. If the text has no recognizable sections, the full
+text is kept in the recipe notes so nothing is lost; use `update_recipe` to finish the draft.
 
 ## 5. Verify
 

@@ -20,6 +20,7 @@ import {
   type BotImportState,
   type BotRecipeResponse,
 } from "@/server/bot-api/service";
+import { importPastedRecipe } from "@/server/import/pasted";
 import { processImportJob } from "@/server/import/pipeline";
 import { submitImport } from "@/server/import/service";
 import { maintenanceStaleAfterMs } from "@/server/maintenance/service";
@@ -120,7 +121,27 @@ const importRecipeInput = z.object({
     .trim()
     .min(1)
     .max(2048)
-    .describe("Public http(s) URL of a recipe page or social media post/reel to import."),
+    .optional()
+    .describe(
+      "Public http(s) URL of a recipe page or social media post/reel to import. Send exactly one of `url` or `text`.",
+    ),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20_000)
+    .optional()
+    .describe(
+      "Full recipe text (ingredients and steps) to save without fetching anything. Use when the user pastes or dictates a recipe instead of giving a link. Send exactly one of `url` or `text`; the text must be at least 20 characters and is parsed with the same deterministic parser as the website's paste box.",
+    ),
+  sourceUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .optional()
+    .describe(
+      "Optional public http(s) URL where the pasted text came from. Recorded as the recipe's source for `text` imports; ignored for `url` imports, where the URL itself is the source.",
+    ),
   waitSeconds: z.coerce
     .number()
     .int()
@@ -334,9 +355,9 @@ export function registerRecipeTools(server: McpServer, deps: McpServerDeps): voi
   server.registerTool(
     "import_recipe",
     {
-      title: "Import recipe from URL",
+      title: "Import recipe from URL or text",
       description:
-        "Start importing a recipe from a public http(s) URL (recipe webpage, Facebook reel/post, etc.) into the user's Savora library. Returns the pre-allocated recipeId, status, and recipeUrl. Optionally waits up to waitSeconds for the import to complete and returns the saved recipe; otherwise it returns a queued/running status and you should call get_recipe with the recipeId to check progress. Imported recipes are saved as NEEDS_REVIEW drafts.",
+        "Add a recipe to the user's Savora library, either from a public http(s) URL (recipe webpage, Facebook reel/post, etc.) or from recipe text the user pasted or dictated. Send exactly one of `url` or `text`. For a URL: returns the pre-allocated recipeId, status, and recipeUrl, optionally waiting up to waitSeconds for the import to complete; otherwise call get_recipe with the recipeId to check progress. For text: saves the recipe immediately as a NEEDS_REVIEW draft and returns { status: \"completed\", recipe, links } with no polling needed; optional sourceUrl records where the text came from. Use text when the user gives the recipe in words (ingredients and steps) rather than a link.",
       inputSchema: importRecipeInput,
       annotations: {
         readOnlyHint: false,
@@ -346,9 +367,35 @@ export function registerRecipeTools(server: McpServer, deps: McpServerDeps): voi
       },
     },
     async (input) => {
+      const url = (input.url ?? "").trim();
+      const text = (input.text ?? "").trim();
+      if (url !== "" && text !== "") {
+        return errorResult("INVALID_REQUEST", "Send exactly one of url or text, not both.");
+      }
+      if (url === "" && text === "") {
+        return errorResult("INVALID_REQUEST", "Send one of url or text.");
+      }
+
+      if (text !== "") {
+        const result = await importPastedRecipe({
+          ownerId: userId,
+          text,
+          sourceUrl: input.sourceUrl ?? "",
+        });
+        if (!result.ok) return errorResult("INVALID_REQUEST", result.message);
+
+        const recipe = await getBotRecipe(result.recipeId, baseUrl, userId);
+        if (!recipe) {
+          return errorResult("RECIPE_NOT_FOUND", "The recipe was saved but could not be loaded.", {
+            recipeId: result.recipeId,
+          });
+        }
+        return jsonResult({ status: "completed", ...recipe });
+      }
+
       const submitted = await submitImport({
         ownerId: userId,
-        url: input.url,
+        url,
         inputChannel: "BOT",
       });
       if (!submitted.ok) return errorResult(submitted.code, submitted.message);

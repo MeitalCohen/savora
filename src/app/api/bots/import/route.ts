@@ -1,25 +1,34 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { botUserExists } from "@/server/bot-api/service";
-import { apiError, botAuthErrorResponse, readJsonBody } from "@/server/bot-api/http";
+import { botUserExists, getBotRecipe } from "@/server/bot-api/service";
+import { apiError, appBaseUrl, botAuthErrorResponse, readJsonBody } from "@/server/bot-api/http";
+import { importPastedRecipe } from "@/server/import/pasted";
 import { processImportJob } from "@/server/import/pipeline";
 import { submitImport } from "@/server/import/service";
 
 export const dynamic = "force-dynamic";
 
 const requestSchema = z.object({
-  url: z.string().trim().min(1).max(2048),
+  url: z.string().trim().min(1).max(2048).optional(),
+  text: z.string().trim().min(1).max(20_000).optional(),
+  sourceUrl: z.string().trim().max(2048).optional(),
   userId: z.string().trim().min(1).max(200).optional(),
   user_id: z.string().trim().min(1).max(200).optional(),
 });
 
 /**
- * POST /api/bots/import — start an import and return the pre-allocated recipe id immediately.
+ * POST /api/bots/import — start an import and return the pre-allocated recipe id immediately,
+ * or save a recipe from pasted text synchronously.
  *
- * The recipe is created with `id = ImportJob.id`, so the returned id is the real recipe id once
- * the draft is saved. Processing runs in the background (`after`), and the worker recovers the
- * job if this process dies. Webhook subscribers receive `import.completed` / `import.failed`.
+ * URL imports: the recipe is created with `id = ImportJob.id`, so the returned id is the real
+ * recipe id once the draft is saved. Processing runs in the background (`after`), and the worker
+ * recovers the job if this process dies. Webhook subscribers receive `import.completed` /
+ * `import.failed`.
+ *
+ * Text imports: exactly one of `url` or `text` is required. `text` goes through the same
+ * deterministic pasted-text parser as the website and creates a NEEDS_REVIEW draft immediately, so
+ * the response is `201 { recipeId, status: "completed", recipe, links }` with no job or events.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const authError = botAuthErrorResponse(request);
@@ -43,9 +52,40 @@ export async function POST(request: Request): Promise<NextResponse> {
     return apiError(404, "USER_NOT_FOUND", "No user with this id.");
   }
 
+  const url = (parsed.data.url ?? "").trim();
+  const text = (parsed.data.text ?? "").trim();
+  if (url !== "" && text !== "") {
+    return apiError(400, "INVALID_REQUEST", "Send exactly one of url or text, not both.");
+  }
+  if (url === "" && text === "") {
+    return apiError(400, "INVALID_REQUEST", "Send one of url or text.");
+  }
+
+  if (text !== "") {
+    const saved = await importPastedRecipe({
+      ownerId: userId,
+      text,
+      sourceUrl: parsed.data.sourceUrl ?? "",
+    });
+    if (!saved.ok) return apiError(400, "INVALID_REQUEST", saved.message);
+
+    const found = await getBotRecipe(saved.recipeId, appBaseUrl(request), userId);
+    if (!found) {
+      return apiError(
+        404,
+        "RECIPE_NOT_FOUND",
+        "The recipe was saved but could not be loaded.",
+      );
+    }
+    return NextResponse.json(
+      { recipeId: saved.recipeId, status: "completed", recipe: found.recipe, links: found.links },
+      { status: 201, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const submitted = await submitImport({
     ownerId: userId,
-    url: parsed.data.url,
+    url,
     inputChannel: "BOT",
   });
   if (!submitted.ok) return apiError(400, submitted.code, submitted.message);

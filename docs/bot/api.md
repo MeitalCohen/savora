@@ -44,8 +44,10 @@ short-lived JWTs (see [Known gaps](#known-gaps--possible-follow-ups)).
 
 ## `POST /api/bots/import`
 
-Starts an import and returns **immediately** with the recipe id. The id is pre-allocated and is the
-same id the recipe will have when saved (`recipeId = ImportJob.id`).
+Imports a recipe from a URL or from pasted text. Send exactly one of `url` or `text`.
+
+**URL import** — starts an import and returns **immediately** with the recipe id. The id is
+pre-allocated and is the same id the recipe will have when saved (`recipeId = ImportJob.id`).
 
 ```bash
 curl -X POST "$APP_BASE_URL/api/bots/import" \
@@ -64,6 +66,27 @@ curl -X POST "$APP_BASE_URL/api/bots/import" \
 - Consume the RabbitMQ import event (below) or poll `GET /api/bots/recipes/:id` until it answers
   `200`/`404`. The worker still recovers the job if the process dies.
 - The same request also accepts `user_id` instead of `userId`.
+
+**Text import** — saves the recipe synchronously with the same deterministic parser as the website
+paste box. Useful when the recipe arrives as words (ingredients and steps) rather than a link.
+
+```bash
+curl -X POST "$APP_BASE_URL/api/bots/import" \
+  -H "Authorization: Bearer $BOT_API_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"text":"מצרכים:\n…\nאופן הכנה:\n…","sourceUrl":"https://www.facebook.com/reel/…","userId":"<site user id>"}'
+```
+
+```json
+{ "recipeId": "cmx…", "status": "completed", "recipe": { "…": "…" }, "links": { "origin": null, "recipe": "https://…/recipes/cmx…" } }
+```
+
+- HTTP `201 Created`; no import job, no background extraction, and no RabbitMQ event.
+- `text` must be 20–20,000 characters; `sourceUrl` is optional and validated like `url`.
+- The recipe is saved as a `NEEDS_REVIEW` draft — use `PATCH /api/bots/recipes/:id` to tidy it and
+  `POST /api/bots/recipes/:id/approve` to mark it ready.
+- Too-short/too-long text, an invalid `sourceUrl`, or sending both/neither of `url` and `text`
+  returns `400 INVALID_REQUEST`.
 
 ## `GET /api/bots/recipes/:id`
 
@@ -553,7 +576,7 @@ headers:
   configured by the site.
 - **Legacy shopping endpoint:** `POST /api/bots/shopping-list` still targets the latest-updated
   list; use the named `/api/bots/shopping-lists/:id` endpoints for explicit list selection.
-- **Import input:** `POST /api/bots/import` accepts a URL only. Pasted text, photo, voice, and
+- **Import input:** `POST /api/bots/import` accepts a URL or pasted text. Photo, voice, and
   conversation imports are available on the website but not over the bot API.
 - **Integration surface for AI agents:** a recipes-only MCP server now lives at `/api/mcp`
   ([docs/mcp.md](../mcp.md)); Meta Muse can connect to it as a Custom Connector using OAuth 2.1 or

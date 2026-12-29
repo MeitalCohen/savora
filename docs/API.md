@@ -40,7 +40,7 @@ delivery semantics) lives in [`docs/bot/api.md`](bot/api.md).
 
 | Method | Path | Who uses it | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/bots/import` | External bots | Start a URL import. Body `{ url, userId }` → `202 { recipeId, status: "queued" }`. The recipe id is pre-allocated and is the id the recipe will have when the draft is saved. |
+| `POST` | `/api/bots/import` | External bots | Import a recipe from a URL or from pasted text. Body `{ userId, url }` → `202 { recipeId, status: "queued" }`; the recipe id is pre-allocated and is the id the recipe will have when the draft is saved. Or body `{ userId, text, sourceUrl? }` → `201 { recipeId, status: "completed", recipe, links }`; text is saved synchronously as a `NEEDS_REVIEW` draft with no import job and no events. Send exactly one of `url` or `text`. |
 | `GET` | `/api/bots/recipes` | External bots | Search/list the owner's library. Query: `userId` (required), `q` (title, ingredient, or folder name), `folder` (folder id, `all`, `none`), `favorites=1`, `outcome=all\|successful\|unsuccessful\|notTried`, `sort=newest\|title\|recentlyCooked\|favorites`, `page`, `pageSize` (1–100). Selecting a folder includes its accessible subfolders. |
 | `GET` | `/api/bots/recipes/:id` | External bots | Full recipe (ingredients, steps, sources, attempts), `folder`, and `links: { origin, recipe }`. Returns `202 { recipeId, status }` while the import is queued/running, `404` when absent, failed, or another owner's recipe. |
 | `PATCH` | `/api/bots/recipes/:id` | External bots | Partial edit. Only supplied fields change; `ingredients`/`steps` replace the whole array when supplied. Supports `title`, `description`, `status`, `language`, `prepTimeMinutes`, `cookTimeMinutes`, `totalTimeMinutes`, `servings`, `difficulty`, `notes`, `sourceUrl`, `folderId` (`null` unfiles), `folderName` (create/reuse folder; wins over `folderId`), `favorite`, `ingredients`, `steps`. Returns the updated `{ recipe, links }`. |
@@ -134,7 +134,7 @@ a foreign item id, or an item that belongs to a different list returns `404`
 
 ## Import events (RabbitMQ, not HTTP)
 
-Only imports submitted through `POST /api/bots/import` publish events:
+Only URL imports submitted through `POST /api/bots/import` publish events (text imports are saved synchronously and publish none):
 
 | Routing key | Meaning |
 | --- | --- |
