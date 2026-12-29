@@ -21,6 +21,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <Link href="/admin/users" className="btn-ghost">
           {he.admin.nav.users}
         </Link>
+        <Link href="/admin/invites" className="btn-ghost">
+          {he.admin.nav.invites}
+        </Link>
         <Link href="/admin/activity" className="btn-ghost">
           {he.admin.nav.activity}
         </Link>

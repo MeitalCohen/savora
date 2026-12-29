@@ -147,6 +147,13 @@ Facebook, so import channels and source adapters can be layered on without rewri
   service worker is registered on every page for installability and the offline reader shell; the
   recipe snapshot is still opt-in. An install button appears in **Settings → Profile**, and in the
   account menu while Chrome is offering installation.
+- **iOS app (personal use, Expo Go)**: `mobile/` is a small Expo (React Native) project that shows
+  the website in a WebView inside **Expo Go** on an iPhone — no backend changes and no Apple
+  account. Run `npm run local -- --lan --no-tunnel` (or use a tunnel/deployed URL), then
+  `cd mobile && npx expo start` and scan the QR with the iPhone Camera; enter the reachable Savora
+  address once. Expo Go + Metro must be running whenever the app is opened, and offline saving
+  stays web-standalone-only. Setup: [mobile/README.md](mobile/README.md); feasibility, API gaps for a
+  native App Store client, and phases: [docs/IOS_APP_EXPO.md](docs/IOS_APP_EXPO.md).
 - **Honest unknowns**: unknown quantities, servings, or times stay empty and are listed in a
   "missing information" banner instead of being guessed. That applies equally to imports.
 
@@ -156,8 +163,10 @@ Facebook, so import channels and source adapters can be layered on without rewri
 
 | Route | Purpose |
 | --- | --- |
-| `/login` | Sign-in (disabled accounts are refused) |
-| `/signup` | Registration (open by default; when `SIGNUP_ENABLED=false`, submitting shows an error and offers an admin approval request by email) |
+| `/login` | Sign-in (disabled accounts are refused) with a "forgot password" link |
+| `/forgot-password` | Request a single-use password-reset link by email (always answers generically) |
+| `/reset-password` | Choose a new password from the emailed link; revokes all existing sessions |
+| `/signup` | Registration (open by default; when `SIGNUP_ENABLED=false`, only a valid admin invitation link `/signup?invite=…` can register, otherwise submitting shows an error and offers an admin approval request by email) |
 | `/` | Library: list, search, outcome filter, sort |
 | `/recipes/new` | Create a recipe manually, import from a link, or import from an AI conversation |
 | `/recipes/[id]` | Recipe detail, cooking summary, "I cooked this", history |
@@ -339,6 +348,7 @@ In the DSH web chat there are two matching commands:
 | `npm run worker` | Import worker: reclaims queued/interrupted jobs |
 | `npm run bot` | Run the standalone Telegram bot process (`bot/src/index.ts`) |
 | `npm run bot:dev` | Same, with watch/restart on changes |
+| `npm run mobile` | Start Metro for the Expo Go personal iPhone shell (`mobile/`); scan the QR in Expo Go |
 
 ---
 
@@ -404,6 +414,12 @@ src/
 public/
   sw.js                    # offline service worker (shell cache + navigation fallback)
   icons/                   # PWA icons (any-size + maskable variants)
+mobile/
+  App.tsx                  # Expo Go shell: WebView around the website, server-address setup, link routing
+  components/              # setup screen, load-error screen
+  lib/                     # server URL normalization, theme colors
+  assets/                  # app icons (Savora artwork)
+  README.md                # how to run in Expo Go; limitations
 bot/
   src/                     # standalone Telegram bot process (polling by default, optional webhook); see docs/bot/README.md
     core/                  # channel-neutral router, commands, callbacks, sessions
@@ -889,6 +905,20 @@ Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
 - Sign-in is by email (format-checked only, no verification mail); sign-up also asks for a
   username. The profile page lets a signed-in user change avatar, username/display name, email
   and password. Self-service registration can be closed with `SIGNUP_ENABLED=false`.
+- Signup invitations: from `/admin/invites` an admin creates a single-use link `/signup?invite=…`
+  with an optional note and a 1/7/30/90-day expiry. Only the SHA-256 hash of the token is stored,
+  so the link is shown once at creation. The link lets its holder register even when
+  `SIGNUP_ENABLED=false`; registration and invitation consumption happen in one transaction, so
+  a link can never create two accounts even under concurrent submits. Admins can revoke unused
+  invites, and redeemed invitations cannot be revoked (the account already exists). When public
+  signup is open, an invitation is optional and an invalid one is ignored.
+- Forgot password: `/forgot-password` emails a single-use link through Resend (`RESEND_API_KEY` +
+  `EMAIL_FROM`, sender on a verified domain). Only a SHA-256 hash of the token is stored, it
+  expires after 60 minutes, requesting a new link invalidates older ones, and a successful reset
+  consumes every outstanding link and bumps `sessionVersion` to sign out all sessions. The
+  request form answers identically for known and unknown addresses (no account enumeration) and
+  is throttled at 3 requests per 15 minutes per email. Leave the two env vars empty to disable
+  sending; the form still answers generically and the server log records why no mail went out.
 - Login throttle: 5 failures per 15 minutes per email plus a 120-failure process-wide budget per
   15 minutes. The attempt is reserved synchronously before scrypt, so a concurrent burst cannot
   pass the check while the first hash is still running, and rotating emails cannot force
@@ -934,10 +964,12 @@ Netlify + Supabase, use Supabase backups plus off-site `pg_dump` copies
   manually with `npm run db:seed`), and additional users can register at `/signup`. Registration
   is **open by default** — anyone who can reach the site can create an account. Set
   `SIGNUP_ENABLED=false` for a personal/private deployment (the server action rejects
-  registrations); the preflight warns while it is left open. When closed, the signup form still
-  renders: a submit returns an error and opens an approval-request dialog that creates an admin
-  Request Center ticket with the visitor's email. Approving still means opening signup or handling
-  the account manually; the request itself never creates an account.
+  registrations without a valid invitation); the preflight warns while it is left open. When
+  closed, an admin can send a single-use invite link generated at `/admin/invites`, which lets
+  the recipient register without opening public signup. Visitors without an invite still get the
+  form: a submit returns an error and opens an approval-request dialog that creates an admin
+  Request Center ticket with the visitor's email. Approving still means sending an invite or
+  handling the account manually; the request itself never creates an account.
   Admins can view, disable/enable, reset passwords, and delete accounts, but cannot grant or revoke
   admin from the UI. Disabling bumps `sessionVersion`, so re-enabling does not restore sessions
   issued before the disable.
@@ -1032,7 +1064,8 @@ Architecture and stack decisions, with trade-offs and revisit triggers, are reco
 [`docs/adr/0007-bot-api-webhooks.md`](docs/adr/0007-bot-api-webhooks.md), and
 [`docs/adr/0008-rabbitmq-bot-events.md`](docs/adr/0008-rabbitmq-bot-events.md).
 Telegram-specific documentation lives separately under [`docs/bot/`](docs/bot/README.md). The original
-project brief lives in [`docs/PROJECT_BRIEF_SAVORA.md`](docs/PROJECT_BRIEF_SAVORA.md).
+project brief lives in [`docs/PROJECT_BRIEF_SAVORA.md`](docs/PROJECT_BRIEF_SAVORA.md). The iOS/Expo
+plan (feasibility, API gaps, phases) lives in [`docs/IOS_APP_EXPO.md`](docs/IOS_APP_EXPO.md).
 
 ---
 

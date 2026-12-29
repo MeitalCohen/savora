@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect } from "react";
 
 import { he } from "@/lib/i18n/he";
@@ -38,9 +39,17 @@ export function LoginForm({ next }: { next?: string }) {
       </div>
 
       <div>
-        <label className="label" htmlFor="password">
-          {he.login.password}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className="label" htmlFor="password">
+            {he.login.password}
+          </label>
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+          >
+            {he.login.forgotPassword}
+          </Link>
+        </div>
         <input
           id="password"
           name="password"

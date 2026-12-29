@@ -1,4 +1,5 @@
 import { purgeOldActivity } from "@/server/activity/service";
+import { purgePasswordResetTokens } from "@/server/auth/password-reset";
 import type { BotEventDispatchStats } from "@/server/events/service";
 import { processPendingBotImportEvents } from "@/server/events/service";
 import { processConversationImport } from "@/server/import/conversation/processor";
@@ -55,6 +56,7 @@ export type MaintenancePassResult = {
     trash: number;
     conversationImports: number;
     activity: number;
+    passwordResetTokens: number;
   };
   botEvents: BotEventDispatchStats;
 };
@@ -120,10 +122,11 @@ export async function runMaintenancePass(
     label: "conversation import",
   });
 
-  const [trash, purgedConversationImports, activity] = await Promise.all([
+  const [trash, purgedConversationImports, activity, passwordResetTokens] = await Promise.all([
     purgeExpiredTrash(now),
     purgeExpiredConversationImports(now),
     purgeOldActivity(now),
+    purgePasswordResetTokens(now),
   ]);
 
   const botEvents = await processPendingBotImportEvents({ now });
@@ -135,6 +138,7 @@ export async function runMaintenancePass(
       trash,
       conversationImports: purgedConversationImports,
       activity,
+      passwordResetTokens,
     },
     botEvents,
   };

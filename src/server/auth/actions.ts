@@ -8,6 +8,7 @@ import { logActivity } from "@/server/activity/service";
 
 import { authenticate } from "./authenticate";
 import { getCurrentUser } from "./current-user";
+import { requestPasswordReset, resetPassword } from "./password-reset";
 import { registerUser } from "./register";
 import { isOAuthResumePath, sanitizeNextPath } from "./redirect";
 import { emailSchema } from "./schema";
@@ -32,6 +33,8 @@ export type SignupState = {
   username?: string;
 };
 export type SignupApprovalState = { error: string | null; sent: boolean };
+export type ForgotPasswordState = { error: string | null; sent: boolean };
+export type ResetPasswordState = { error: string | null };
 
 export async function loginAction(
   _previousState: LoginState,
@@ -65,26 +68,89 @@ export async function loginAction(
   redirect(next);
 }
 
+/**
+ * "Forgot password" request. The success state is intentionally identical for known and unknown
+ * addresses so the form cannot be used to discover which emails have accounts.
+ */
+export async function forgotPasswordAction(
+  _previousState: ForgotPasswordState,
+  formData: FormData,
+): Promise<ForgotPasswordState> {
+  const email = emailSchema.safeParse(formData.get("email"));
+  if (!email.success) return { error: he.forgotPassword.emailInvalid, sent: false };
+
+  try {
+    const result = await requestPasswordReset(email.data);
+    if (!result.ok) {
+      return {
+        error:
+          result.reason === "rateLimited"
+            ? he.forgotPassword.rateLimited
+            : he.forgotPassword.emailInvalid,
+        sent: false,
+      };
+    }
+    return { error: null, sent: true };
+  } catch (error) {
+    console.error("[password-reset] could not process the request", error);
+    return { error: he.forgotPassword.failed, sent: false };
+  }
+}
+
+/** Completes a reset from the emailed link, then sends the user to the login page. */
+export async function resetPasswordAction(
+  _previousState: ResetPasswordState,
+  formData: FormData,
+): Promise<ResetPasswordState> {
+  const token = stringField(formData.get("token")).trim();
+  if (token === "") return { error: he.resetPassword.invalid };
+
+  const password = stringField(formData.get("password"));
+  const confirmation = stringField(formData.get("confirmPassword"));
+  if (password !== confirmation) return { error: he.resetPassword.mismatch };
+
+  const result = await resetPassword(token, password);
+  if (!result.ok) {
+    return {
+      error:
+        result.reason === "invalidPassword" ? he.resetPassword.weak : he.resetPassword.invalid,
+    };
+  }
+
+  redirect("/login?reset=1");
+}
+
 export async function signupAction(
   _previousState: SignupState,
   formData: FormData,
 ): Promise<SignupState> {
-  if (!isSignupEnabled()) {
-    return {
-      error: he.signup.disabled,
-      approvalRequired: true,
-      email: stringField(formData.get("email")).trim().slice(0, 254),
-      username: stringField(formData.get("username")).trim().slice(0, 30),
-    };
+  const email = stringField(formData.get("email")).trim().slice(0, 254);
+  const username = stringField(formData.get("username")).trim().slice(0, 30);
+  const inviteToken = stringField(formData.get("invite")).trim();
+
+  // Closed signup without an invitation keeps the existing flow: return a disabled error so
+  // the form offers the admin-approval request dialog.
+  if (!isSignupEnabled() && inviteToken === "") {
+    return { error: he.signup.disabled, approvalRequired: true, email, username };
   }
 
   const result = await registerUser({
     email: stringField(formData.get("email")),
     username: stringField(formData.get("username")),
     password: stringField(formData.get("password")),
+    inviteToken,
   });
 
   if (!result.ok) {
+    if (result.reason === "inviteRequired" || result.reason === "inviteInvalid") {
+      return {
+        error:
+          result.reason === "inviteInvalid" ? he.signup.invite.invalid : he.signup.disabled,
+        approvalRequired: true,
+        email,
+        username,
+      };
+    }
     return {
       error:
         result.reason === "emailTaken"
@@ -92,6 +158,8 @@ export async function signupAction(
           : result.reason === "usernameTaken"
             ? he.signup.usernameTaken
             : he.signup.invalid,
+      email,
+      username,
     };
   }
 

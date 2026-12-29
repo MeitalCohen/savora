@@ -3,10 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppMark } from "@/components/app-mark";
+import { AuthShell } from "@/components/auth-shell";
 import { SignupForm } from "@/components/signup-form";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { he } from "@/lib/i18n/he";
 import { getCurrentUser } from "@/server/auth/current-user";
+import { inspectInvite } from "@/server/auth/invites";
 import { sanitizeNextPath } from "@/server/auth/redirect";
 import { isSignupEnabled } from "@/server/auth/signup-policy";
 
@@ -15,8 +16,9 @@ export const metadata: Metadata = { title: he.signup.title };
 type SignupSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function SignupPage({ searchParams }: { searchParams: SignupSearchParams }) {
-  const { next } = await searchParams;
+  const { next, invite } = await searchParams;
   const nextPath = sanitizeNextPath(nonEmptyString(next));
+  const inviteToken = nonEmptyString(invite)?.trim() || null;
 
   const user = await getCurrentUser();
   if (user) redirect(nextPath);
@@ -24,6 +26,12 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
   const loginHref =
     nextPath === "/" ? "/login" : `/login?next=${encodeURIComponent(nextPath)}`;
   const signupEnabled = isSignupEnabled();
+  const inviteCheck = inviteToken ? await inspectInvite(inviteToken) : null;
+  const inviteValid = inviteCheck?.valid ?? false;
+  // A valid invite is the only way in while public signup is closed. When signup is open the
+  // form works with or without one.
+  const canSignUp = signupEnabled || inviteValid;
+  const inviteRejected = inviteToken !== null && !inviteValid;
 
   return (
     <AuthShell>
@@ -35,15 +43,23 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
         <h1 className="mt-4 text-xl font-semibold text-ink">{he.signup.title}</h1>
         <p className="mt-1 text-sm text-muted">{he.signup.subtitle}</p>
       </div>
-      {!signupEnabled ? (
+      {inviteValid ? (
+        <p
+          role="status"
+          className="mb-4 rounded-xl border border-success/30 bg-success-soft px-3 py-2 text-sm text-success"
+        >
+          {he.signup.invite.accepted}
+        </p>
+      ) : null}
+      {!canSignUp ? (
         <p
           role="status"
           className="mb-4 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning"
         >
-          {he.signup.disabled}
+          {inviteRejected ? he.signup.invite.invalid : he.signup.disabled}
         </p>
       ) : null}
-      <SignupForm next={nextPath} />
+      <SignupForm next={nextPath} invite={inviteValid ? (inviteToken ?? undefined) : undefined} />
       <p className="mt-5 text-center text-sm text-muted">
         {he.signup.haveAccount}{" "}
         <Link
@@ -54,20 +70,6 @@ export default async function SignupPage({ searchParams }: { searchParams: Signu
         </Link>
       </p>
     </AuthShell>
-  );
-}
-
-/** Centered auth card with the light/dark switch in the corner. */
-function AuthShell({ children }: { children: React.ReactNode }) {
-  return (
-    <main className="relative flex flex-1 flex-col px-4 py-8 sm:py-12">
-      <div className="absolute end-4 top-4 z-10 sm:end-6 sm:top-6">
-        <ThemeToggle className="border border-line bg-surface" />
-      </div>
-      <div className="flex flex-1 items-center justify-center pb-12">
-        <div className="card w-full max-w-md p-6">{children}</div>
-      </div>
-    </main>
   );
 }
 

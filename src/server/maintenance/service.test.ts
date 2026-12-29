@@ -172,6 +172,7 @@ describe("runMaintenancePass", () => {
       trash: 1,
       conversationImports: 1,
       activity: 1,
+      passwordResetTokens: 0,
     });
 
     expect(await prisma.activityLog.findUnique({ where: { id: oldActivity.id } })).toBeNull();

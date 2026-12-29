@@ -71,6 +71,8 @@ the `@netlify/plugin-nextjs` plugin.
    DIRECT_URL="postgresql://...5432/postgres?sslmode=require&uselibpqcompat=true"
    APP_BASE_URL="https://<site>.netlify.app"
    AUTH_SECRET="<openssl rand -base64 32>"
+   RESEND_API_KEY="<from https://resend.com/api-keys>"
+   EMAIL_FROM="Savora <no-reply@your-verified-domain.example>"
    SEED_USERNAME="admin"
    SEED_EMAIL="you@example.com"
    SEED_DISPLAY_NAME="Savora Admin"
@@ -84,7 +86,8 @@ the `@netlify/plugin-nextjs` plugin.
    MCP_OAUTH_PG_POOL_MAX="1"
    ```
 
-   Optional: `DEEPSEEK_API_KEY`, `BOT_API_TOKEN` (only for external REST bots), `MCP_TOKEN` +
+   Optional: `RESEND_API_KEY` + `EMAIL_FROM` (enable the forgot-password email; both empty =
+   sending disabled), `DEEPSEEK_API_KEY`, `BOT_API_TOKEN` (only for external REST bots), `MCP_TOKEN` +
    `MCP_USER_ID` (single-user MCP fallback), and `RABBITMQ_URL` only if you need bot import events.
    `MAINTENANCE_CRON_SECRET` authenticates the scheduled maintenance call; without it the endpoint
    stays disabled and recovery only happens while a pending import page is being polled. Do **not**

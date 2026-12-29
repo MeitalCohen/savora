@@ -183,6 +183,9 @@ POSTGRES_DB="savora"
 POSTGRES_PORT="5432"
 DATABASE_URL="postgresql://savora:<same-password>@localhost:5432/savora?schema=public"
 AUTH_SECRET="<openssl rand -base64 32>"
+# Forgot-password email (Resend). Both empty = sending disabled.
+RESEND_API_KEY="<from https://resend.com/api-keys>"
+EMAIL_FROM="Savora <no-reply@your-verified-domain.example>"
 SEED_USERNAME="admin"
 SEED_EMAIL="admin@example.com"
 SEED_DISPLAY_NAME="Savora Admin"
@@ -205,8 +208,12 @@ RABBITMQ_URL="amqp://savora:<same-password>@rabbitmq:5672/"
 
 Notes:
 
-- `APP_BASE_URL` must be the **public HTTPS** URL; it is used in recipe links sent by Savi.
+- `APP_BASE_URL` must be the **public HTTPS** URL; it is used in recipe links sent by Savi and in
+  the password-reset link.
 - `AUTH_SECRET` must be at least 32 characters. Rotating it signs everyone out.
+- `RESEND_API_KEY` / `EMAIL_FROM` enable the "forgot password" email. Leave both empty to disable
+  sending; users still get the same generic response and the server log notes why no mail went out.
+  `EMAIL_FROM` must use a domain verified in Resend.
 - `BOT_API_TOKEN` is only for `/api/bots/*` and external bots; Savi itself does not use it in this
   phase.
 - Meta Muse / MCP clients use **OAuth 2.1** and each user's existing Savora account. Set a real
@@ -224,9 +231,10 @@ Notes:
   the `rabbitmq` service hostname.
 - **Self-service sign-up** is open by default at `/signup`. Set `SIGNUP_ENABLED="false"` for a
   personal/private deployment; the login page hides the sign-up link and the server action rejects
-  registrations. If you leave it open, restrict the site at the reverse proxy (or keep it LAN-only
-  and behind a private tunnel) and review accounts at `/admin/users`. The preflight warns while
-  sign-up is open.
+  registrations unless they carry a valid invitation. Admins can generate single-use invite links
+  under `/admin/invites` and send them to specific people. If you leave sign-up open, restrict the
+  site at the reverse proxy (or keep it LAN-only and behind a private tunnel) and review accounts
+  at `/admin/users`. The preflight warns while sign-up is open.
 - `npm run deploy:check` (or the container preflight in 2.4) validates this file before you start
   and flags placeholders, missing secrets, and invalid bot/RabbitMQ settings.
 

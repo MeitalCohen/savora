@@ -11,6 +11,7 @@
   "scripts": {
     "local": "bash scripts/dev-local.sh",
     "local:stop": "bash scripts/dev-local.sh --stop",
+    "mobile": "npm --prefix mobile start",
     "dev": "next dev",
     "build": "next build",
     "build:netlify": "node scripts/preflight-netlify.mjs && prisma migrate deploy && tsx prisma/seed.ts --if-empty && next build",

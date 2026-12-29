@@ -25,6 +25,22 @@ describe("proxy auth gate", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 
+  it("lets the forgot-password page through without a session", async () => {
+    const request = new NextRequest("http://localhost/forgot-password");
+    const response = await proxy(request);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("lets the password-reset link through without a session", async () => {
+    const request = new NextRequest("http://localhost/reset-password?token=abc");
+    const response = await proxy(request);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
   it("lets the public offline reader shell through without a session", async () => {
     const request = new NextRequest("http://localhost/offline?path=%2Frecipes%2Fabc");
     const response = await proxy(request);

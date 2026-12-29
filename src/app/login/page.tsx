@@ -14,8 +14,9 @@ export const metadata: Metadata = { title: he.login.title };
 type LoginSearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function LoginPage({ searchParams }: { searchParams: LoginSearchParams }) {
-  const { next } = await searchParams;
+  const { next, reset } = await searchParams;
   const nextPath = sanitizeNextPath(nonEmptyString(next));
+  const passwordWasReset = reset === "1";
 
   const user = await getCurrentUser();
   if (user) redirect(nextPath);
@@ -76,6 +77,15 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
               <h2 className="text-xl font-semibold text-ink">{he.login.title}</h2>
               <p className="mt-1 text-sm text-muted">{he.login.subtitle}</p>
             </div>
+
+            {passwordWasReset ? (
+              <p
+                role="status"
+                className="mb-4 rounded-xl border border-success/30 bg-success-soft px-3 py-2 text-sm text-success"
+              >
+                {he.login.passwordResetSuccess}
+              </p>
+            ) : null}
 
             <LoginForm next={nextPath} />
 

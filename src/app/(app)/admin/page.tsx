@@ -78,6 +78,13 @@ export default async function AdminOverviewPage() {
       icon: UsersIcon,
     },
     {
+      href: "/admin/invites",
+      label: he.admin.nav.invites,
+      hint: he.admin.overview.actionHints.invites,
+      iconTone: "bg-cat-blue-soft text-cat-blue",
+      icon: InviteIcon,
+    },
+    {
       href: "/admin/requests",
       label: he.admin.nav.requests,
       hint: he.admin.overview.actionHints.requests,
@@ -242,6 +249,14 @@ function SparkIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" {...iconClass(className)}>
       <path d="M12 3.5 14 9l5.5 2L14 13l-2 5.5L10 13l-5.5-2L10 9l2-5.5ZM19 3.5v3M17.5 5h3" />
+    </svg>
+  );
+}
+
+function InviteIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" {...iconClass(className)}>
+      <path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07L13 19.07" />
     </svg>
   );
 }

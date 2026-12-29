@@ -22,7 +22,7 @@ type Entry = { count: number; resetAt: number };
 
 export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
 
-class AttemptWindow {
+export class AttemptWindow {
   private readonly entries = new Map<string, Entry>();
 
   constructor(private readonly maxEntries: number) {}

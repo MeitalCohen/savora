@@ -9,7 +9,7 @@ import { SignupApprovalDialog } from "./signup-approval-dialog";
 
 const initialState: SignupState = { error: null };
 
-export function SignupForm({ next }: { next?: string }) {
+export function SignupForm({ next, invite }: { next?: string; invite?: string }) {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalKey, setApprovalKey] = useState(0);
 
@@ -36,6 +36,7 @@ export function SignupForm({ next }: { next?: string }) {
     <>
       <form action={formAction} className="flex flex-col gap-4">
       {next ? <input type="hidden" name="next" value={next} /> : null}
+      {invite ? <input type="hidden" name="invite" value={invite} /> : null}
 
       <div>
         <label className="label" htmlFor="username">

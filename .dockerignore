@@ -11,6 +11,7 @@ deploy
 backups
 docs
 tests
+mobile
 *.log
 .env
 .env.*

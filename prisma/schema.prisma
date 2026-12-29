@@ -69,6 +69,57 @@ model User {
 
   /// Folders other users shared with this user.
   categoryShares CategoryShare[] @relation("CategoryShareRecipient")
+
+  /// Single-use password-reset tokens requested through "forgot password". Only a hash is stored.
+  passwordResetTokens PasswordResetToken[]
+
+  /// Registration invitations this admin created.
+  createdInviteTokens InviteToken[] @relation("InviteTokenCreator")
+  /// Registration invitations this user redeemed when creating the account.
+  usedInviteTokens    InviteToken[] @relation("InviteTokenUsedBy")
+}
+
+/// A single-use registration invitation created by an admin. Only the SHA-256 hash of the
+/// token is stored; the plaintext only ever appears in the link shown once at creation.
+/// A valid invite lets its holder register even when `SIGNUP_ENABLED=false`.
+model InviteToken {
+  id          String  @id @default(cuid())
+  tokenHash   String  @unique
+  /// Optional admin note identifying the recipient ("דנה, אחות של מיטל").
+  note        String?
+  createdById String
+  createdBy   User    @relation("InviteTokenCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  /// Set when the invite is used to register; null until then.
+  usedById String?
+  usedBy   User?   @relation("InviteTokenUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  expiresAt DateTime
+  usedAt    DateTime?
+  /// Set by an admin to invalidate the link before it is used.
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([createdById, createdAt])
+  @@index([expiresAt])
+  @@index([usedAt])
+}
+
+/// A single-use password-reset token sent by email. The plaintext token only ever exists in the
+/// link we email; the database stores its SHA-256 hash. Requesting a new link invalidates any
+/// earlier unused tokens for the same user, and a successful reset consumes the row.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 (hex) of the random token embedded in the emailed link.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, usedAt])
+  @@index([expiresAt])
 }
 
 /// Immutable audit trail of user actions across the website, bot, and admin area.
@@ -142,6 +193,9 @@ enum ActivityAction {
   CATEGORY_DELETED
   CATEGORY_SHARED
   CATEGORY_UNSHARED
+  INVITE_CREATED
+  INVITE_REVOKED
+  INVITE_REDEEMED
 }
 
 enum RecipeStatus {
