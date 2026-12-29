@@ -139,8 +139,12 @@ Facebook, so import channels and source adapters can be layered on without rewri
 - **Offline reading (installed app only)**: when Savora is launched as the installed PWA
   (`display-mode: standalone`), the profile page shows a **"שמירת המתכונים במכשיר"** switch
   (browser tabs do not display it). When it is on, the browser registers a service worker, caches
-  the standalone `/offline` reader, and stores a full snapshot of every recipe visible to the user
+  the standalone `/offline` reader, and stores the recipe library visible to the user
   (own + shared folders, with ingredients, steps, sources, and cooking history) in **IndexedDB**.
+  Each stored recipe keeps its `updatedAt` date and a server-computed `version` (a hash of its
+  whole payload), so sync only downloads and rewrites recipes whose version differs from the app.
+  Removed, trashed, archived, or unshared recipes are reported by id and deleted from the device
+  copy. In the first sync (or after a schema bump) the whole library is sent once.
   With no network, any app link falls back to that cached reader with search, folder filtering,
   favorites, and recipe pages. The `User.offlineEnabled` column stores only the preference; the
   snapshot and its refresh timestamp live on the device. Disabling the switch removes the
@@ -196,7 +200,7 @@ Facebook, so import channels and source adapters can be layered on without rewri
 | `/admin/requests` | Request Center: all user issue reports with filters, statuses, and notes |
 | `/admin/ai-usage` | DeepSeek token usage and estimated cost dashboard |
 | `/api/health` | Health probe for the container |
-| `/api/offline/snapshot` | Signed-in full recipe/folder snapshot used to refresh the device copy (only when offline saving is enabled) |
+| `/api/offline/snapshot` | Signed-in incremental recipe/folder sync for the device copy (POST with known recipe versions; only when offline saving is enabled) |
 | `/api/mcp` | MCP server (Streamable HTTP) for Meta Muse / AI clients; recipes only; OAuth 2.1 or personal tokens |
 | `/api/mcp-auth/*` | OAuth 2.1 authorization server for Muse: discovery, DCR/CIMD, consent, token, revoke |
 | `/api/bots/import` | Bot API: start an import, return the pre-allocated recipe id (202) |

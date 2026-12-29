@@ -1,4 +1,8 @@
-import { OFFLINE_SNAPSHOT_VERSION, type OfflineSnapshot } from "./types";
+import {
+  OFFLINE_SNAPSHOT_VERSION,
+  type OfflineRecipe,
+  type OfflineSnapshot,
+} from "./types";
 
 const DB_NAME = "savora-offline";
 const DB_VERSION = 1;
@@ -76,6 +80,12 @@ function writeValue(value: unknown): Promise<void> {
   );
 }
 
+function isOfflineRecipe(value: unknown): value is OfflineRecipe {
+  if (typeof value !== "object" || value === null) return false;
+  const recipe = value as Partial<OfflineRecipe>;
+  return typeof recipe.id === "string" && typeof recipe.version === "string";
+}
+
 function isOfflineSnapshot(value: unknown): value is OfflineSnapshot {
   if (typeof value !== "object" || value === null) return false;
   const snapshot = value as Partial<OfflineSnapshot>;
@@ -86,6 +96,7 @@ function isOfflineSnapshot(value: unknown): value is OfflineSnapshot {
     snapshot.user !== null &&
     typeof snapshot.user.id === "string" &&
     Array.isArray(snapshot.recipes) &&
+    snapshot.recipes.every(isOfflineRecipe) &&
     Array.isArray(snapshot.categories)
   );
 }

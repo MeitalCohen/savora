@@ -43,6 +43,7 @@ function recipe(overrides: Partial<OfflineRecipe> & { id: string; title: string 
     steps: [],
     sources: [],
     attempts: [],
+    version: "v1",
     ...overrides,
   };
 }
@@ -57,7 +58,7 @@ function category(
 }
 
 const snapshot: OfflineSnapshot = {
-  version: 1,
+  version: 2,
   generatedAt: "2026-01-02T10:00:00.000Z",
   user: { id: "user-1", displayName: "Meital", username: "meital" },
   categories: [

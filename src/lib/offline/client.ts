@@ -1,5 +1,11 @@
+import { mergeOfflineSnapshot } from "./merge";
 import { deleteOfflineDatabase, readOfflineSnapshot, writeOfflineSnapshot } from "./store";
-import { OFFLINE_SNAPSHOT_VERSION, type OfflineSnapshot } from "./types";
+import {
+  OFFLINE_SNAPSHOT_VERSION,
+  type OfflineKnownVersions,
+  type OfflineSnapshot,
+  type OfflineSnapshotDelta,
+} from "./types";
 
 const WORKER_MESSAGE_TIMEOUT_MS = 20_000;
 const OFFLINE_UPDATED_EVENT = "savora-offline-updated";
@@ -103,8 +109,9 @@ function forgetOfflineSync(): void {
 let syncInFlight: Promise<OfflineSnapshot> | null = null;
 
 /**
- * Downloads the current snapshot from the server and replaces the IndexedDB copy. Concurrent
- * callers (profile toggle, layout sync, returning online) share one request.
+ * Downloads the recipes that changed since the device copy was last refreshed, applies them to
+ * IndexedDB, and drops recipes that were removed from the live library. Concurrent callers
+ * (profile toggle, layout sync, returning online) share one request.
  */
 export function syncOfflineSnapshot(): Promise<OfflineSnapshot> {
   if (syncInFlight) return syncInFlight;
@@ -115,41 +122,57 @@ export function syncOfflineSnapshot(): Promise<OfflineSnapshot> {
   return syncInFlight;
 }
 
+function knownVersionsOf(snapshot: OfflineSnapshot | null): OfflineKnownVersions {
+  if (!snapshot) return {};
+  return Object.fromEntries(snapshot.recipes.map((recipe) => [recipe.id, recipe.version]));
+}
+
 async function downloadSnapshot(): Promise<OfflineSnapshot> {
   if (!supportsOfflineReading()) throw new Error("OFFLINE_UNSUPPORTED");
 
+  const existing = await readOfflineSnapshot();
   const response = await fetch("/api/offline/snapshot", {
-    method: "GET",
+    method: "POST",
     cache: "no-store",
     credentials: "same-origin",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      // The user id lets the server ignore stale versions when the device copy belongs to a
+      // different account; it then answers with a full list.
+      userId: existing?.user.id ?? null,
+      versions: knownVersionsOf(existing),
+      incremental: existing !== null,
+    }),
   });
   if (!response.ok) throw new Error(`OFFLINE_SNAPSHOT_${response.status}`);
 
-  const snapshot = parseSnapshot(await response.json());
+  const delta = parseDelta(await response.json());
+  const snapshot = mergeOfflineSnapshot(existing, delta);
   await writeOfflineSnapshot(snapshot);
   rememberOfflineSync(Date.now());
   notifyOfflineUpdated();
   return snapshot;
 }
 
-function parseSnapshot(value: unknown): OfflineSnapshot {
+function parseDelta(value: unknown): OfflineSnapshotDelta {
   if (typeof value !== "object" || value === null) {
     throw new Error("OFFLINE_SNAPSHOT_INVALID");
   }
-  const snapshot = value as Partial<OfflineSnapshot>;
+  const delta = value as Partial<OfflineSnapshotDelta>;
   if (
-    snapshot.version !== OFFLINE_SNAPSHOT_VERSION ||
-    typeof snapshot.generatedAt !== "string" ||
-    typeof snapshot.user !== "object" ||
-    snapshot.user === null ||
-    typeof snapshot.user.id !== "string" ||
-    !Array.isArray(snapshot.recipes) ||
-    !Array.isArray(snapshot.categories)
+    delta.version !== OFFLINE_SNAPSHOT_VERSION ||
+    typeof delta.generatedAt !== "string" ||
+    typeof delta.user !== "object" ||
+    delta.user === null ||
+    typeof delta.user.id !== "string" ||
+    typeof delta.full !== "boolean" ||
+    !Array.isArray(delta.recipes) ||
+    !Array.isArray(delta.removedRecipeIds) ||
+    !Array.isArray(delta.categories)
   ) {
     throw new Error("OFFLINE_SNAPSHOT_INVALID");
   }
-  return snapshot as OfflineSnapshot;
+  return delta as OfflineSnapshotDelta;
 }
 
 function workerScriptUrl(): string {
