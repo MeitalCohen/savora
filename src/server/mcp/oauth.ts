@@ -528,6 +528,53 @@ function withDefaultResource(request: Request, runtime: McpOAuthRuntime): Reques
   return new Request(url, { method: "GET", headers: request.headers });
 }
 
+function headersToStringRecord(headers: Headers): Record<string, string> {
+  const record: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    record[key] = value;
+  });
+  return record;
+}
+
+/**
+ * `mcp-auth-server`'s resume endpoint is single-use: once it has attached a user, a repeated
+ * request fails with `unknown or already used state`. A browser (Next.js router prefetch/retry,
+ * a refresh, or a link preview) can hit the same resume URL more than once. When the pending
+ * authorization already belongs to the currently signed-in user, send that repeat to the
+ * consent page instead of failing, so the approval step can still complete.
+ */
+async function continueResumedAuthorization(
+  request: Request,
+  runtime: McpOAuthRuntime,
+): Promise<Response | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+
+  const url = new URL(request.url);
+  const basePath = new URL(runtime.issuer).pathname;
+  if (url.pathname !== `${basePath}/oauth/resume`) return null;
+
+  const stateId = url.searchParams.get("state");
+  if (!stateId) return null;
+
+  const pending = await runtime.storage.getPendingAuthorization(stateId, new Date());
+  if (!pending?.userId) return null;
+
+  const signedIn = await getSignedInUser({
+    method: request.method,
+    path: url.pathname,
+    query: {},
+    headers: headersToStringRecord(request.headers),
+  });
+  if (signedIn?.id !== pending.userId) return null;
+
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${runtime.issuer}/oauth/consent?state=${encodeURIComponent(stateId)}`,
+    },
+  });
+}
+
 /**
  * Handles the package's routes under `/api/mcp-auth/*`. The package's challenge points at
  * `${issuer}/.well-known/oauth-protected-resource`; that path is not in its own route table, so
@@ -548,6 +595,9 @@ export async function handleMcpOAuthRequest(request: Request): Promise<Response>
   if (pathname === new URL(runtime.prmUrl).pathname) {
     return serveWellKnown(runtime, request, "/.well-known/oauth-protected-resource");
   }
+
+  const resumed = await continueResumedAuthorization(request, runtime);
+  if (resumed) return withOAuthHeaders(resumed);
 
   const response = await runtime.handle(withDefaultResource(request, runtime));
   if (!response) {

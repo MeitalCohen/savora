@@ -341,6 +341,43 @@ describe("MCP OAuth authorization flow", () => {
     expect(next).toMatch(/^\/api\/mcp-auth\/oauth\/resume\?state=/);
   });
 
+  it("keeps the consent flow working when the post-login resume URL is requested twice", async () => {
+    const cookie = await sessionCookie(userId);
+    const { clientId, redirectUri } = await registerClient();
+    const { challenge } = pkce();
+    const authResponse = await authorize({
+      clientId,
+      redirectUri,
+      challenge,
+      state: "resume-replay",
+    });
+    expect(authResponse.status).toBe(302);
+    const loginUrl = new URL(authResponse.headers.get("location") ?? "", APP_BASE);
+    expect(loginUrl.pathname).toBe("/login");
+    const next = loginUrl.searchParams.get("next");
+    expect(next).toMatch(/^\/api\/mcp-auth\/oauth\/resume\?state=/);
+    const resumeUrl = new URL(next!, APP_BASE);
+
+    const firstResume = await oauthGet(new Request(resumeUrl, { headers: { cookie } }));
+    expect(firstResume.status).toBe(302);
+    const consentUrl = new URL(firstResume.headers.get("location") ?? "");
+    expect(consentUrl.pathname).toBe("/api/mcp-auth/oauth/consent");
+    const stateId = consentUrl.searchParams.get("state");
+    expect(stateId).toBeTruthy();
+
+    // Next.js (or a browser refresh/retry) can request the same one-shot URL more than once.
+    const replay = await oauthGet(new Request(resumeUrl, { headers: { cookie } }));
+    expect(replay.status).toBe(302);
+    const replayConsent = new URL(replay.headers.get("location") ?? "");
+    expect(replayConsent.pathname).toBe("/api/mcp-auth/oauth/consent");
+    expect(replayConsent.searchParams.get("state")).toBe(stateId);
+
+    const approval = await submitConsent(stateId!, "approve", cookie);
+    expect(approval.status).toBe(302);
+    const callback = new URL(approval.headers.get("location") ?? "");
+    expect(callback.searchParams.get("code")).toBeTruthy();
+  });
+
   it("signs the user in through their existing session, records consent, and issues usable MCP tokens", async () => {
     const cookie = await sessionCookie(userId);
     const { clientId, redirectUri } = await registerClient();

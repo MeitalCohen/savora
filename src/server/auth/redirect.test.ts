@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sanitizeNextPath } from "./redirect";
+import { isOAuthResumePath, sanitizeNextPath } from "./redirect";
 
 describe("sanitizeNextPath", () => {
   it("keeps internal deep links, including their query string", () => {
@@ -31,5 +31,14 @@ describe("sanitizeNextPath", () => {
     expect(sanitizeNextPath("/login")).toBe("/");
     expect(sanitizeNextPath("/login?next=%2Frecipes%2Fx")).toBe("/");
     expect(sanitizeNextPath("/login/anything")).toBe("/");
+  });
+});
+
+describe("isOAuthResumePath", () => {
+  it("matches only the MCP OAuth resume endpoint", () => {
+    expect(isOAuthResumePath("/api/mcp-auth/oauth/resume?state=abc")).toBe(true);
+    expect(isOAuthResumePath("/api/mcp-auth/oauth/resume")).toBe(true);
+    expect(isOAuthResumePath("/api/mcp-auth/oauth/consent?state=abc")).toBe(false);
+    expect(isOAuthResumePath("/recipes/abc")).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import { he } from "@/lib/i18n/he";
 import { signupAction, type SignupState } from "@/server/auth/actions";
@@ -25,6 +25,12 @@ export function SignupForm({ next }: { next?: string }) {
     },
     initialState,
   );
+
+  // Same as the login form: the MCP OAuth resume destination is one-shot and needs a real
+  // browser navigation rather than a Next.js router request (which can repeat it).
+  useEffect(() => {
+    if (state.redirectTo) window.location.assign(state.redirectTo);
+  }, [state.redirectTo]);
 
   return (
     <>

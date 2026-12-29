@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 
 import { he } from "@/lib/i18n/he";
 import { loginAction, type LoginState } from "@/server/auth/actions";
@@ -9,6 +9,12 @@ const initialState: LoginState = { error: null };
 
 export function LoginForm({ next }: { next?: string }) {
   const [state, formAction, pending] = useActionState(loginAction, initialState);
+
+  // A one-shot server destination (e.g. the MCP OAuth resume URL) must be loaded with a real
+  // browser request, not with Next.js's router which may request it more than once.
+  useEffect(() => {
+    if (state.redirectTo) window.location.assign(state.redirectTo);
+  }, [state.redirectTo]);
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -51,7 +57,11 @@ export function LoginForm({ next }: { next?: string }) {
         </p>
       ) : null}
 
-      <button type="submit" className="btn-primary w-full" disabled={pending}>
+      <button
+        type="submit"
+        className="btn-primary w-full"
+        disabled={pending || Boolean(state.redirectTo)}
+      >
         {pending ? he.login.submitting : he.login.submit}
       </button>
     </form>

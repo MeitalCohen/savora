@@ -9,15 +9,23 @@ import { logActivity } from "@/server/activity/service";
 import { authenticate } from "./authenticate";
 import { getCurrentUser } from "./current-user";
 import { registerUser } from "./register";
-import { sanitizeNextPath } from "./redirect";
+import { isOAuthResumePath, sanitizeNextPath } from "./redirect";
 import { emailSchema } from "./schema";
 import { createSession, destroySession } from "./session";
 import { createSignupApprovalRequest } from "./signup-request";
 import { isSignupEnabled } from "./signup-policy";
 
-export type LoginState = { error: string | null };
+export type LoginState = {
+  error: string | null;
+  /**
+   * When set, the client must perform a full browser navigation to this path. Used for the
+   * one-shot MCP OAuth resume URL, which must not be requested more than once.
+   */
+  redirectTo?: string;
+};
 export type SignupState = {
   error: string | null;
+  redirectTo?: string;
   /** Set when signup is closed so the form can open the admin-approval request dialog. */
   approvalRequired?: boolean;
   email?: string;
@@ -52,7 +60,9 @@ export async function loginAction(
 
   await createSession(result.userId);
   // Return to the deep link the user originally opened (e.g. a recipe from the Savi bot).
-  redirect(sanitizeNextPath(formData.get("next")));
+  const next = sanitizeNextPath(formData.get("next"));
+  if (isOAuthResumePath(next)) return { error: null, redirectTo: next };
+  redirect(next);
 }
 
 export async function signupAction(
@@ -86,7 +96,9 @@ export async function signupAction(
   }
 
   await createSession(result.userId);
-  redirect(sanitizeNextPath(formData.get("next")));
+  const next = sanitizeNextPath(formData.get("next"));
+  if (isOAuthResumePath(next)) return { error: null, redirectTo: next };
+  redirect(next);
 }
 
 /**
