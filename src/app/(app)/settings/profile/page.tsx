@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { InstalledPwaOnly } from "@/components/installed-pwa-only";
 import {
   ProfileAvatarForm,
   ProfileDetailsForm,
@@ -69,13 +70,15 @@ export default async function ProfileSettingsPage() {
           <ProfileThemeForm />
         </section>
 
-        <section className="card flex flex-col gap-3 p-5 md:col-span-2">
-          <div className="flex flex-col gap-1">
-            <h2 className="section-title">{he.offline.title}</h2>
-            <p className="hint">{he.offline.hint}</p>
-          </div>
-          <ProfileOfflineForm enabled={user.offlineEnabled} />
-        </section>
+        <InstalledPwaOnly>
+          <section className="card flex flex-col gap-3 p-5 md:col-span-2">
+            <div className="flex flex-col gap-1">
+              <h2 className="section-title">{he.offline.title}</h2>
+              <p className="hint">{he.offline.hint}</p>
+            </div>
+            <ProfileOfflineForm enabled={user.offlineEnabled} />
+          </section>
+        </InstalledPwaOnly>
 
         <PwaInstallCard />
       </div>

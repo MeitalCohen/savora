@@ -132,14 +132,16 @@ Facebook, so import channels and source adapters can be layered on without rewri
   Per-user personal tokens remain for clients that only support bearer tokens, and an optional
   `MCP_TOKEN` + `MCP_USER_ID` env pair remains a single-user fallback. No native WhatsApp adapter or
   new container is required. Setup and the copy-paste Muse prompt: [docs/mcp.md](docs/mcp.md).
-- **Offline reading**: the profile page has a **"שמירת המתכונים במכשיר"** switch. When it is on,
-  the browser registers a service worker, caches the standalone `/offline` reader, and stores a
-  full snapshot of every recipe visible to the user (own + shared folders, with ingredients,
-  steps, sources, and cooking history) in **IndexedDB**. With no network, any app link falls back
-  to that cached reader with search, folder filtering, favorites, and recipe pages. The
-  `User.offlineEnabled` column stores only the preference; the snapshot and its refresh timestamp
-  live on the device. Disabling the switch removes the device-local snapshot; the service worker
-  stays registered so an installed app can still open the offline reader's empty state.
+- **Offline reading (installed app only)**: when Savora is launched as the installed PWA
+  (`display-mode: standalone`), the profile page shows a **"שמירת המתכונים במכשיר"** switch
+  (browser tabs do not display it). When it is on, the browser registers a service worker, caches
+  the standalone `/offline` reader, and stores a full snapshot of every recipe visible to the user
+  (own + shared folders, with ingredients, steps, sources, and cooking history) in **IndexedDB**.
+  With no network, any app link falls back to that cached reader with search, folder filtering,
+  favorites, and recipe pages. The `User.offlineEnabled` column stores only the preference; the
+  snapshot and its refresh timestamp live on the device. Disabling the switch removes the
+  device-local snapshot; the service worker stays registered so an installed app can still open
+  the offline reader's empty state.
 - **Installable Android app (PWA)**: `/manifest.webmanifest` plus standard and maskable icons let
   Chrome install Savora to the home screen and launch it fullscreen, without browser chrome. The
   service worker is registered on every page for installability and the offline reader shell; the

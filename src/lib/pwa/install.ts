@@ -24,7 +24,8 @@ let initialized = false;
 let snapshot: PwaInstallState = SERVER_STATE;
 const listeners = new Set<() => void>();
 
-function isStandalone(): boolean {
+/** True when the page runs as the installed app rather than in a browser tab. */
+export function isStandaloneDisplayMode(): boolean {
   if (typeof window === "undefined") return false;
   if (window.matchMedia?.("(display-mode: standalone)").matches) return true;
   return (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -41,7 +42,7 @@ function emit(): void {
 export function initPwaInstall(): void {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
-  installed = isStandalone();
+  installed = isStandaloneDisplayMode();
 
   window.addEventListener("beforeinstallprompt", (event) => {
     // Suppress Chrome's own banner: Savora offers its own install button where it is discoverable.
