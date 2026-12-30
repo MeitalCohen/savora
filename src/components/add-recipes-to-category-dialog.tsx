@@ -57,7 +57,7 @@ export function AddRecipesToCategoryDialog({
   );
 }
 
-function AddRecipesDialog({
+export function AddRecipesDialog({
   category,
   recipes,
   onClose,

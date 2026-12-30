@@ -50,6 +50,26 @@ export function parseCategoryParentId(formData: FormData): string | null {
   return value === "" ? null : value.slice(0, 100);
 }
 
+export type MoveCategoryFormValues = {
+  id: string;
+  /** New parent folder id; `null` moves the folder to the top level. */
+  parentId: string | null;
+};
+
+/** Reads the move-folder popup: the folder to move and its new parent. */
+export function parseMoveCategoryFormData(
+  formData: FormData,
+): CategoryParseResult<MoveCategoryFormValues> {
+  const rawId = formData.get("id");
+  const id = typeof rawId === "string" ? rawId.trim() : "";
+  if (id === "") return invalid("id", he.categories.notFound);
+
+  return {
+    ok: true,
+    data: { id: id.slice(0, 100), parentId: parseCategoryParentId(formData) },
+  };
+}
+
 export type DeleteCategoryFormValues = {
   id: string;
   mode: "unfile" | "move";

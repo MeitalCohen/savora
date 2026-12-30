@@ -57,7 +57,8 @@ export function ShareCategoryDialog({
   );
 }
 
-function ShareCategoryDialogForm({
+/** Controlled share-folder dialog body; rendered by the folder menu. */
+export function ShareCategoryDialogForm({
   category,
   shares,
   onClose,

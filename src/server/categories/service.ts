@@ -222,6 +222,38 @@ export async function renameCategory(
   }
 }
 
+/**
+ * Moves an owned folder (with its whole subtree) to another parent, or to the top level when
+ * `parentId` is `null`. Throws `CATEGORY_NOT_FOUND` when the folder or the chosen parent is not
+ * owned by `ownerId`, and `CATEGORY_MOVE_INVALID` when the target is the folder itself or one of
+ * its descendants (which would create a cycle).
+ */
+export async function moveCategory(
+  ownerId: string,
+  id: string,
+  parentId: string | null,
+): Promise<CategoryOptionDto> {
+  const rows = await prisma.recipeCategory.findMany({
+    where: { ownerId },
+    select: { id: true, name: true, parentId: true },
+  });
+  const moving = rows.find((row) => row.id === id);
+  if (!moving) throw new Error("CATEGORY_NOT_FOUND");
+
+  if (parentId !== null) {
+    if (!rows.some((row) => row.id === parentId)) throw new Error("CATEGORY_NOT_FOUND");
+    if (descendantCategoryIds(rows, id).has(parentId)) {
+      throw new Error("CATEGORY_MOVE_INVALID");
+    }
+  }
+
+  return prisma.recipeCategory.update({
+    where: { id },
+    data: { parentId },
+    select: { id: true, name: true, parentId: true },
+  });
+}
+
 export type DeleteCategoryMode = "unfile" | "move";
 
 export type DeleteCategoryOptions = {

@@ -12,6 +12,7 @@ import {
   listCategoryOptions,
   listCategorySharesForOwner,
   listSharedCategories,
+  moveCategory,
   removeCategoryShare,
   renameCategory,
   shareCategoryByEmails,
@@ -223,6 +224,49 @@ describe("categories service", () => {
     });
     // find-or-create reuses the existing globally-named folder instead of duplicating it.
     await expect(findOrCreateCategoryId(ownerId, "קרמבו", parentB.id)).resolves.toBe(childA.id);
+  });
+
+  it("moves a folder (with its subtree) and refuses cycles or foreign targets", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const parentA = await createCategory(ownerId, "עוגות");
+    const parentB = await createCategory(ownerId, "מאפים");
+    const child = await createCategory(ownerId, "קרמבו", parentA.id);
+    const grandchild = await createCategory(ownerId, "שוקולד", child.id);
+    const foreign = await createCategory(strangerId, "שלהם");
+
+    // A folder cannot move under itself or one of its descendants.
+    await expect(moveCategory(ownerId, parentA.id, parentA.id)).rejects.toThrow(
+      "CATEGORY_MOVE_INVALID",
+    );
+    await expect(moveCategory(ownerId, parentA.id, grandchild.id)).rejects.toThrow(
+      "CATEGORY_MOVE_INVALID",
+    );
+
+    // Foreign or unknown folders/targets are refused.
+    await expect(moveCategory(ownerId, foreign.id, parentB.id)).rejects.toThrow(
+      "CATEGORY_NOT_FOUND",
+    );
+    await expect(moveCategory(ownerId, parentA.id, foreign.id)).rejects.toThrow(
+      "CATEGORY_NOT_FOUND",
+    );
+    await expect(moveCategory(ownerId, parentA.id, "missing")).rejects.toThrow(
+      "CATEGORY_NOT_FOUND",
+    );
+
+    await expect(moveCategory(ownerId, child.id, parentB.id)).resolves.toMatchObject({
+      id: child.id,
+      parentId: parentB.id,
+    });
+    // The whole subtree travels with the folder.
+    await expect(
+      prisma.recipeCategory.findUnique({ where: { id: grandchild.id } }),
+    ).resolves.toMatchObject({ parentId: child.id });
+
+    // Moving to the top level clears the parent.
+    await expect(moveCategory(ownerId, child.id, null)).resolves.toMatchObject({
+      parentId: null,
+    });
   });
 
   it("rejects a foreign or unknown parent folder", async () => {
