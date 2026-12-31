@@ -171,6 +171,8 @@ function buildOccurrence(
     difficulty: "",
     notes: "",
     sourceUrl: "",
+    imageData: "",
+    removeImage: false,
     categoryId: "",
     newCategoryName: "",
     ingredients: parsed.ingredients,

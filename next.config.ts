@@ -11,9 +11,18 @@ const nextConfig: NextConfig = {
   // library gets public, cacheable pages.
   cacheComponents: false,
 
-  // pg and the Prisma runtime are Node packages with dynamic imports/optional native bits; keep
+  // Recipe edits can carry an optional dish photo as a base64 data URL. The browser already
+  // downscales it to JPEG; this raises the Server Action body cap above Next's 1MB default so a
+  // real photo (up to the 8MB data-URL limit) and the recipe JSON fit in one request.
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "12mb",
+    },
+  },
+
+  // pg, the Prisma runtime, and sharp are Node packages with dynamic imports / native bits; keep
   // them external so Next.js and the Netlify Functions bundler load them from node_modules.
-  serverExternalPackages: ["@prisma/client", "pg"],
+  serverExternalPackages: ["@prisma/client", "pg", "sharp"],
 
   // Next 16 blocks dev-only resources (HMR, client chunks) from origins other than the one the
   // dev server advertises. Without this, opening `http://127.0.0.1:3000` or the LAN address from

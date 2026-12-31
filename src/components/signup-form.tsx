@@ -5,6 +5,7 @@ import { useActionState, useEffect, useState } from "react";
 import { he } from "@/lib/i18n/he";
 import { signupAction, type SignupState } from "@/server/auth/actions";
 
+import { PasswordInput } from "./password-input";
 import { SignupApprovalDialog } from "./signup-approval-dialog";
 
 const initialState: SignupState = { error: null };
@@ -78,17 +79,29 @@ export function SignupForm({ next, invite }: { next?: string; invite?: string })
         <label className="label" htmlFor="password">
           {he.signup.password}
         </label>
-        <input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
-          className="field"
           autoComplete="new-password"
           minLength={8}
           maxLength={200}
           required
         />
         <p className="hint">{he.signup.passwordHint}</p>
+      </div>
+
+      <div>
+        <label className="label" htmlFor="confirm-password">
+          {he.signup.confirmPassword}
+        </label>
+        <PasswordInput
+          id="confirm-password"
+          name="confirmPassword"
+          autoComplete="new-password"
+          minLength={8}
+          maxLength={200}
+          required
+        />
       </div>
 
       {state.error ? (

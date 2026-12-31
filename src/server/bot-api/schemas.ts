@@ -8,6 +8,7 @@ import {
   OUTCOME_FILTERS,
   RECIPE_STATUSES,
   SORT_OPTIONS,
+  recipeImageDataUrlSchema,
 } from "@/server/recipes/schema";
 import {
   shoppingListItemFormSchema,
@@ -126,6 +127,8 @@ export const botRecipeUpdateSchema = z.object({
     .optional(),
   notes: nullableText(4000),
   sourceUrl: nullableText(2000),
+  /** Optional dish photo as a base64 data URL. `null`/empty removes it; omitted leaves it as is. */
+  image: recipeImageDataUrlSchema.nullable().optional(),
   folderId: z.string().trim().max(100).nullable().optional(),
   folderName: z.string().trim().min(1).max(60).optional(),
   favorite: z.boolean().optional(),

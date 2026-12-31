@@ -10,7 +10,6 @@ import { requestOfflineSyncAfterNavigation } from "@/lib/offline/client";
 import {
   getInlineImportStatusAction,
   submitInlineImportAction,
-  submitInlinePasteAction,
 } from "@/server/import/actions";
 
 import { ImportStageList } from "./import-progress";
@@ -60,11 +59,6 @@ export function RecipeImportPanel({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [job, setJob] = useState<UrlJob | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-
-  const [pasteText, setPasteText] = useState("");
-  const [pasteSourceUrl, setPasteSourceUrl] = useState("");
-  const [pasteSubmitting, setPasteSubmitting] = useState(false);
-  const [pasteError, setPasteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!active || !job) return;
@@ -184,28 +178,6 @@ export function RecipeImportPanel({
     void startUrlImport(url);
   };
 
-  const onSubmitPaste = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (pasteSubmitting) return;
-
-    setPasteError(null);
-    setPasteSubmitting(true);
-
-    try {
-      const result = await submitInlinePasteAction({ text: pasteText, sourceUrl: pasteSourceUrl });
-      if (!result.ok) {
-        setPasteError(result.message);
-        return;
-      }
-      requestOfflineSyncAfterNavigation();
-      router.push(`/recipes/${result.recipeId}/edit`);
-    } catch {
-      setPasteError(he.errors.genericBody);
-    } finally {
-      setPasteSubmitting(false);
-    }
-  };
-
   return (
     <div className="flex flex-col gap-5">
       <section className="card flex flex-col gap-4 p-5">
@@ -285,61 +257,6 @@ export function RecipeImportPanel({
             </div>
           </div>
         ) : null}
-      </section>
-
-      <section className="card flex flex-col gap-4 p-5">
-        <div>
-          <h2 className="section-title">{he.import.pasteSectionTitle}</h2>
-          <p className="hint">{he.import.pasteSectionHint}</p>
-        </div>
-
-        <form onSubmit={onSubmitPaste} className="flex flex-col gap-4">
-          <div>
-            <label className="label" htmlFor="inline-paste-text">
-              {he.import.pasteTextLabel}
-            </label>
-            <textarea
-              id="inline-paste-text"
-              name="text"
-              className="field min-h-40"
-              placeholder={he.import.pasteTextPlaceholder}
-              required
-              maxLength={20_000}
-              value={pasteText}
-              onChange={(event) => setPasteText(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="label" htmlFor="inline-paste-url">
-              {he.import.pasteUrlLabel}
-            </label>
-            <input
-              id="inline-paste-url"
-              name="sourceUrl"
-              type="url"
-              dir="ltr"
-              className="field text-start"
-              placeholder={he.import.urlPlaceholder}
-              maxLength={2048}
-              value={pasteSourceUrl}
-              onChange={(event) => setPasteSourceUrl(event.target.value)}
-            />
-            <p className="hint">{he.import.pasteUrlHint}</p>
-          </div>
-
-          {pasteError ? (
-            <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
-              {pasteError}
-            </p>
-          ) : null}
-
-          <div>
-            <button type="submit" className="btn-primary" disabled={pasteSubmitting}>
-              {pasteSubmitting ? he.import.pasteSubmitting : he.import.pasteSubmit}
-            </button>
-          </div>
-        </form>
       </section>
     </div>
   );

@@ -93,7 +93,7 @@ describe("buildOfflineSnapshot", () => {
       username: "viewer",
     });
 
-    expect(snapshot.version).toBe(2);
+    expect(snapshot.version).toBe(3);
     expect(snapshot.full).toBe(true);
     expect(snapshot.user).toEqual({ id: viewer, displayName: "Viewer", username: "viewer" });
     expect(Date.parse(snapshot.generatedAt)).not.toBeNaN();

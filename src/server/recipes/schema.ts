@@ -3,6 +3,10 @@ import { z } from "zod";
 import { ALL_CATEGORIES_FILTER, NEW_CATEGORY_VALUE } from "@/lib/categories";
 import { he } from "@/lib/i18n/he";
 import { LIBRARY_DEFAULT_PAGE_SIZE, isLibraryPageSize } from "@/lib/library-pagination";
+import {
+  isRecipeImageDataUrl,
+  RECIPE_IMAGE_DATA_URL_MAX_LENGTH,
+} from "@/lib/recipe-image";
 
 /**
  * Boundary validation for recipes and cooking attempts.
@@ -77,6 +81,15 @@ export const sourceUrlField = z
   .default("")
   .refine((value) => value === "" || isHttpUrl(value), { message: he.validation.sourceUrlInvalid });
 
+/** Optional dish photo as a base64 data URL; the service resizes and stores it as JPEG. */
+export const recipeImageDataUrlSchema = z
+  .string()
+  .trim()
+  .max(RECIPE_IMAGE_DATA_URL_MAX_LENGTH, { message: he.validation.imageTooLarge })
+  .refine((value) => isRecipeImageDataUrl(value), { message: he.validation.imageInvalid });
+
+export const recipeImageField = recipeImageDataUrlSchema.default("");
+
 export const recipeFormSchema = z.object({
   title: z.string().trim().min(1, he.validation.titleRequired).max(200, he.validation.titleTooLong),
   description: z.string().trim().max(2000, he.validation.descriptionTooLong).default(""),
@@ -89,6 +102,10 @@ export const recipeFormSchema = z.object({
   difficulty: z.union([z.literal(""), z.enum(DIFFICULTIES)]).default(""),
   notes: z.string().trim().max(4000).default(""),
   sourceUrl: sourceUrlField,
+  /** New picture (data URL) to store; empty on edit means keep the current picture. */
+  imageData: recipeImageField,
+  /** Explicit "remove the current picture" flag from the editor. */
+  removeImage: z.boolean().default(false),
   /** Existing folder id, or empty for uncategorized. A chosen id is verified against the owner. */
   categoryId: z.string().trim().max(100).default(""),
   /** Free-text new folder name; when present it wins over `categoryId`. */
@@ -202,6 +219,8 @@ export function parseRecipeFormData(formData: FormData): ParseResult<RecipeFormV
     difficulty: formData.get("difficulty") ?? "",
     notes: formData.get("notes") ?? "",
     sourceUrl: formData.get("sourceUrl") ?? "",
+    imageData: formData.get("imageData") ?? "",
+    removeImage: formData.get("removeImage") === "1" || formData.get("removeImage") === "on",
     categoryId: categoryChoice === NEW_CATEGORY_VALUE ? "" : categoryChoice,
     newCategoryName,
     ingredients: asRows(ingredients).filter((row) => !isEmptyIngredientRow(row)),

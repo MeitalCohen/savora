@@ -2,15 +2,12 @@ import Link from "next/link";
 
 import { categoryColor } from "@/lib/category-colors";
 import { cn } from "@/lib/cn";
-import { formatDate } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
 import { trashRecipeAction } from "@/server/recipes/actions";
 import type { RecipeSummaryDto } from "@/server/recipes/service";
 
 import { ConfirmActionButton, TrashIcon } from "./confirm-action-button";
 import { FavoriteButton } from "./favorite-button";
-import { OutcomeChip } from "./outcome-chip";
-import { RecipeSourceTag } from "./recipe-source-tag";
 
 function FolderIcon({ className }: { className?: string }) {
   return (
@@ -29,6 +26,50 @@ function FolderIcon({ className }: { className?: string }) {
   );
 }
 
+function ClockIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+/** Soft placeholder drawn when a recipe has no dish photo yet. */
+function DishPlaceholderIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M8 34h48a24 24 0 0 1-48 0Z" />
+      <path d="M4 50h56" />
+      <path d="M32 30c0-7 4-12 10-14-1 6-4 11-10 14Z" />
+      <path d="M32 30c-1-6-4-10-9-12 1 5 4 9 9 12Z" />
+    </svg>
+  );
+}
+
+/**
+ * Library card: the dish photo leads, then the title and cooking time. Favorite / selection
+ * controls float over the photo and the trash action stays a quiet icon in the footer, keeping
+ * the food — not the controls — the focus of the grid.
+ */
 export function RecipeCard({
   recipe,
   selectionFormId,
@@ -42,132 +83,129 @@ export function RecipeCard({
 }) {
   const time = recipe.totalTimeMinutes ?? recipe.prepTimeMinutes ?? recipe.cookTimeMinutes;
   const folderColor = recipe.category ? categoryColor(recipe.category.id) : null;
+  const hasBadges = recipe.category || recipe.status !== "READY" || !isOwned;
 
   return (
     <li
       className={cn(
-        "card group flex flex-col gap-2 rounded-xl p-3 transition-colors hover:border-accent/40",
+        "card group flex flex-col overflow-hidden rounded-2xl transition-colors hover:border-accent/40",
         isOwned && selectionFormId && "has-checked:border-accent has-checked:bg-accent-soft/30",
       )}
     >
-      {/* Title first: the checkbox and title always start at the top of the card, so cards
-          with and without a folder stay aligned. Folder/shared tags sit below the title. */}
-      <div className="flex items-start gap-1.5">
-        {selectionFormId ? (
-          isOwned ? (
-            <label
-              className="mt-0.5 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-paper has-checked:bg-accent-soft"
-              title={he.shoppingList.selectRecipe(recipe.title)}
-            >
-              <input
-                type="checkbox"
-                name="recipeIds"
-                value={recipe.id}
-                form={selectionFormId}
-                aria-label={he.shoppingList.selectRecipe(recipe.title)}
-                className="size-4 accent-accent"
-              />
-            </label>
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-field">
+        <Link href={`/recipes/${recipe.id}`} className="block size-full">
+          {recipe.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- authenticated same-origin image route
+            <img
+              src={recipe.imageUrl}
+              alt={recipe.title}
+              loading="lazy"
+              className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
           ) : (
-            // Reserve the checkbox column so shared (read-only) cards align with the rest.
-            <span aria-hidden className="mt-0.5 size-8 shrink-0" />
-          )
-        ) : null}
-
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
-            <Link href={`/recipes/${recipe.id}`} className="min-w-0 flex-1">
-              <h3 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink underline underline-offset-2 group-hover:text-accent">
-                {recipe.title}
-              </h3>
-            </Link>
-            <RecipeSourceTag recipe={recipe} className="px-2 py-0.5 text-[10px]" />
-          </div>
-
-          {recipe.category || recipe.status !== "READY" || !isOwned ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {recipe.category ? (
-                <Link
-                  href={`/?category=${recipe.category.id}`}
-                  className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none underline underline-offset-2 transition-colors hover:brightness-95"
-                  style={
-                    folderColor
-                      ? {
-                          color: folderColor.color,
-                          backgroundColor: folderColor.soft,
-                          borderColor: folderColor.border,
-                        }
-                      : undefined
-                  }
-                  title={`${he.recipe.categoryLabel}: ${recipe.category.name}`}
-                >
-                  <FolderIcon className="size-3.5 shrink-0" />
-                  <span className="max-w-40 truncate">{recipe.category.name}</span>
-                </Link>
-              ) : null}
-
-              {recipe.status !== "READY" ? (
-                <span className="chip w-fit px-2 py-0.5 text-[10px] bg-accent-soft text-accent">
-                  {he.status[recipe.status]}
-                </span>
-              ) : null}
-
-              {!isOwned ? (
-                <span className="chip max-w-40 truncate bg-paper px-2 py-0.5 text-[10px] text-muted">
-                  {he.recipe.sharedBadge} · {recipe.ownerName}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {recipe.description ? (
-            <Link href={`/recipes/${recipe.id}`} className="block">
-              <p className="line-clamp-2 text-xs leading-snug text-muted underline underline-offset-2">
-                {recipe.description}
-              </p>
-            </Link>
-          ) : null}
-        </div>
+            <span
+              role="img"
+              aria-label={he.card.noImage}
+              className="flex size-full items-center justify-center bg-[linear-gradient(135deg,var(--field),var(--paper))] text-accent/40"
+            >
+              <DishPlaceholderIcon className="size-14" />
+            </span>
+          )}
+        </Link>
 
         {isOwned ? (
-          <div className="-me-1 -mt-1 flex shrink-0 items-center gap-0">
-            <FavoriteButton recipeId={recipe.id} isFavorite={recipe.isFavorite} />
+          <FavoriteButton
+            recipeId={recipe.id}
+            isFavorite={recipe.isFavorite}
+            className="absolute end-2 top-2 z-10"
+            buttonClassName="bg-surface/95 shadow-sm backdrop-blur hover:bg-surface"
+          />
+        ) : null}
+
+        {selectionFormId && isOwned ? (
+          <label
+            className="absolute start-2 top-2 z-10 flex size-9 cursor-pointer items-center justify-center rounded-full bg-surface/95 shadow-sm backdrop-blur transition-colors hover:bg-surface has-checked:bg-accent-soft"
+            title={he.shoppingList.selectRecipe(recipe.title)}
+          >
+            <input
+              type="checkbox"
+              name="recipeIds"
+              value={recipe.id}
+              form={selectionFormId}
+              aria-label={he.shoppingList.selectRecipe(recipe.title)}
+              className="size-4 accent-accent"
+            />
+          </label>
+        ) : null}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-1.5 p-3">
+        <Link href={`/recipes/${recipe.id}`} className="min-w-0">
+          <h3 className="line-clamp-2 text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink transition-colors group-hover:text-accent">
+            {recipe.title}
+          </h3>
+        </Link>
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-xs text-muted">
+            {time !== null ? (
+              <>
+                <ClockIcon className="size-3.5 shrink-0" />
+                <span>{he.card.cookingTime(time)}</span>
+              </>
+            ) : null}
+          </span>
+
+          {isOwned ? (
             <ConfirmActionButton
               action={trashRecipeAction}
               id={recipe.id}
               ariaLabel={he.trash.remove}
               trigger={<TrashIcon className="size-4" />}
-              triggerClassName="flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+              triggerClassName="flex size-8 shrink-0 items-center justify-center rounded-full text-muted/70 transition-colors hover:bg-danger-soft hover:text-danger"
               dialogTitle={he.trash.moveTitle}
               dialogBody={he.trash.moveBody(recipe.title)}
               confirmLabel={he.trash.moveConfirm}
               cancelLabel={he.trash.cancel}
             />
+          ) : null}
+        </div>
+
+        {hasBadges ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {recipe.category ? (
+              <Link
+                href={`/?category=${recipe.category.id}`}
+                className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold leading-none transition-colors hover:brightness-95"
+                style={
+                  folderColor
+                    ? {
+                        color: folderColor.color,
+                        backgroundColor: folderColor.soft,
+                        borderColor: folderColor.border,
+                      }
+                    : undefined
+                }
+                title={`${he.recipe.categoryLabel}: ${recipe.category.name}`}
+              >
+                <FolderIcon className="size-3.5 shrink-0" />
+                <span className="max-w-28 truncate">{recipe.category.name}</span>
+              </Link>
+            ) : null}
+
+            {recipe.status !== "READY" ? (
+              <span className="chip w-fit bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
+                {he.status[recipe.status]}
+              </span>
+            ) : null}
+
+            {!isOwned ? (
+              <span className="chip max-w-40 truncate bg-paper px-2 py-0.5 text-[10px] text-muted">
+                {he.recipe.sharedBadge} · {recipe.ownerName}
+              </span>
+            ) : null}
           </div>
         ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted">
-        <OutcomeChip outcome={recipe.latestOutcome} className="px-2 py-0.5 text-[10px]" />
-        {recipe.attemptCount > 1 ? <span>{he.card.cookedTimes(recipe.attemptCount)}</span> : null}
-        <span aria-hidden="true">·</span>
-        <span>{he.card.ingredientsCount(recipe.ingredientCount)}</span>
-        {time !== null ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>
-              {time} {he.recipe.meta.minutes}
-            </span>
-          </>
-        ) : null}
-        {recipe.difficulty ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{he.difficulty[recipe.difficulty]}</span>
-          </>
-        ) : null}
-        <span aria-hidden="true">·</span>
-        <span>{he.card.savedOn(formatDate(recipe.createdAt))}</span>
       </div>
     </li>
   );

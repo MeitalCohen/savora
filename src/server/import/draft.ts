@@ -56,6 +56,8 @@ export function buildDraftValues(input: {
       difficulty: "",
       notes: "",
       sourceUrl: input.pageUrl,
+      imageData: "",
+      removeImage: false,
       categoryId: "",
       newCategoryName: "",
       ingredients,
@@ -189,4 +191,62 @@ export function stripHtml(value: string): string {
   if (value === "") return "";
   if (!value.includes("<")) return value.replace(/\s+/g, " ").trim();
   return cheerio.load(value).text().replace(/\s+/g, " ").trim();
+}
+
+/** Picks the first usable URL out of a Schema.org `image` value (string / array / ImageObject). */
+function imageValueToUrl(value: unknown, depth = 0): string | null {
+  if (value === null || value === undefined || depth > 4) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = imageValueToUrl(entry, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof value === "object") {
+    const node = value as Record<string, unknown>;
+    for (const key of ["url", "contentUrl", "thumbnailUrl", "@id"]) {
+      const found = imageValueToUrl(node[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the dish photo a recipe page declares: Schema.org `image` first, then the social-card
+ * `og:image` / `twitter:image` meta tags. Returns an absolute http(s) URL or null; relative
+ * paths are resolved against the page. The pipeline fetches it best-effort through the same
+ * SSRF-safe fetcher and simply omits the picture when the download fails.
+ */
+export function extractRecipeImageUrl(input: {
+  html: string;
+  recipe: JsonLdRecipe | null;
+  pageUrl: string;
+}): string | null {
+  const fromJsonLd = imageValueToUrl(input.recipe?.image);
+  const $ = cheerio.load(input.html);
+  const fromMeta = [
+    $('meta[property="og:image:secure_url"]').first().attr("content"),
+    $('meta[property="og:image"]').first().attr("content"),
+    $('meta[name="twitter:image"]').first().attr("content"),
+    $('meta[name="twitter:image:src"]').first().attr("content"),
+  ]
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .find((value) => value !== "");
+
+  const candidate = fromJsonLd ?? fromMeta ?? null;
+  if (!candidate) return null;
+
+  try {
+    const resolved = new URL(candidate, input.pageUrl);
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
+    return resolved.toString();
+  } catch {
+    return null;
+  }
 }

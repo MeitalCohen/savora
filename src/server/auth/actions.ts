@@ -134,10 +134,16 @@ export async function signupAction(
     return { error: he.signup.disabled, approvalRequired: true, email, username };
   }
 
+  const password = stringField(formData.get("password"));
+  const confirmation = stringField(formData.get("confirmPassword"));
+  if (password !== confirmation) {
+    return { error: he.signup.passwordMismatch, email, username };
+  }
+
   const result = await registerUser({
     email: stringField(formData.get("email")),
     username: stringField(formData.get("username")),
-    password: stringField(formData.get("password")),
+    password,
     inviteToken,
   });
 

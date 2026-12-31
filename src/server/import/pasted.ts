@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 import { he } from "@/lib/i18n/he";
 import { logActivity } from "@/server/activity/service";
+import { RecipeImageError } from "@/server/recipes/image";
 import type { RecipeFormValues } from "@/server/recipes/schema";
 import { createRecipe } from "@/server/recipes/service";
 
@@ -32,6 +33,8 @@ export async function importPastedRecipe(input: {
   ownerId: string;
   text: string;
   sourceUrl?: string;
+  /** Optional dish photo as a base64 data URL (resized and stored by the recipe service). */
+  image?: string;
 }): Promise<PastedImportResult> {
   const text = input.text.trim();
   if (text.length < MIN_LENGTH) return { ok: false, message: he.import.pasteTooShort };
@@ -62,6 +65,8 @@ export async function importPastedRecipe(input: {
         difficulty: "",
         notes: "",
         sourceUrl,
+        imageData: (input.image ?? "").trim(),
+        removeImage: false,
         categoryId: "",
         newCategoryName: "",
         ingredients: parsed.ingredients,
@@ -80,13 +85,26 @@ export async function importPastedRecipe(input: {
         // Nothing parsable: keep the pasted text verbatim so no content is lost.
         notes: text.slice(0, 4000),
         sourceUrl,
+        imageData: (input.image ?? "").trim(),
+        removeImage: false,
         categoryId: "",
         newCategoryName: "",
         ingredients: [],
         steps: [],
       };
 
-  const recipeId = await createRecipe(input.ownerId, values);
+  let recipeId: string;
+  try {
+    recipeId = await createRecipe(input.ownerId, values);
+  } catch (error) {
+    if (error instanceof RecipeImageError) {
+      return {
+        ok: false,
+        message: error.code === "IMAGE_TOO_LARGE" ? he.validation.imageTooLarge : he.validation.imageInvalid,
+      };
+    }
+    throw error;
+  }
 
   await logActivity({
     userId: input.ownerId,

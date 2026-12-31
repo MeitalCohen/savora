@@ -31,6 +31,7 @@ function recipe(id: string, version: string): OfflineRecipe {
     deletedAt: null,
     sourceUrl: null,
     sourcePlatform: null,
+    imageUrl: null,
     attemptCount: 0,
     latestOutcome: null,
     latestCookedAt: null,

@@ -1,8 +1,10 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { cn } from "@/lib/cn";
 import { he } from "@/lib/i18n/he";
 import { clearOfflineData } from "@/lib/offline/client";
 import { logoutAction } from "@/server/auth/actions";
@@ -41,6 +43,12 @@ export function AppHeader({
   const [accountOpen, setAccountOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const isFoldersPage = pathname === "/folders" || Boolean(pathname?.startsWith("/folders/"));
+  const isActiveLink = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : Boolean(pathname === href || pathname?.startsWith(`${href}/`));
 
   useEffect(() => {
     if (!open) return;
@@ -234,13 +242,30 @@ export function AppHeader({
           </button>
 
           <nav aria-label={he.nav.library} className="hidden items-center gap-0.5 md:flex">
-            {links.map((link) => (
-              <a key={link.href} href={link.href} className="btn-ghost px-3">
-                {link.label}
-                {link.badge}
-              </a>
-            ))}
-            <a href="/recipes/new" className="btn-primary ms-1">
+            {links.map((link) => {
+              const active = isActiveLink(link.href);
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn("btn-ghost relative px-3", active && "text-ink")}
+                >
+                  {link.label}
+                  {link.badge}
+                  {active ? (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-3 -bottom-2 h-0.5 rounded-full bg-accent"
+                    />
+                  ) : null}
+                </a>
+              );
+            })}
+            <a
+              href="/recipes/new"
+              className={cn("ms-1", isFoldersPage ? "btn-secondary" : "btn-primary")}
+            >
               {he.nav.newRecipe}
             </a>
           </nav>
@@ -253,18 +278,25 @@ export function AppHeader({
             aria-label={he.nav.library}
             className="mx-auto grid w-full max-w-5xl grid-cols-2 gap-2 px-4 py-3"
           >
-            {links.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={() => setOpen(false)}
-                className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-paper px-3 text-sm font-medium text-ink active:border-accent"
-              >
-                <span className="text-muted">{link.icon}</span>
-                <span className="min-w-0 flex-1 truncate">{link.label}</span>
-                {link.badge}
-              </a>
-            ))}
+            {links.map((link) => {
+              const active = isActiveLink(link.href);
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    "flex min-h-12 items-center gap-2 rounded-xl border px-3 text-sm font-medium text-ink active:border-accent",
+                    active ? "border-accent bg-accent-soft" : "border-line bg-paper",
+                  )}
+                >
+                  <span className="text-muted">{link.icon}</span>
+                  <span className="min-w-0 flex-1 truncate">{link.label}</span>
+                  {link.badge}
+                </a>
+              );
+            })}
 
             <a
               href="/recipes/new"

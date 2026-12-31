@@ -13,7 +13,7 @@ import {
   type CategoryFormState,
 } from "@/server/categories/actions";
 
-type CategoryRef = { id: string; name: string; parentId?: string | null };
+export type CategoryRef = { id: string; name: string; parentId?: string | null };
 
 /**
  * "New folder" button + native popup. The popup content is mounted only while open, so every
@@ -98,7 +98,8 @@ export function RenameCategoryDialog({
   );
 }
 
-function CategoryDialogForm({
+/** Controlled create/rename dialog body; rendered by the header button and the folder menu. */
+export function CategoryDialogForm({
   mode,
   category,
   categories = [],

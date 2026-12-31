@@ -56,6 +56,18 @@ type FetchTextOptions = {
   allowedContentTypes: string[];
 };
 
+type FetchResourceOptions = FetchTextOptions & {
+  maxBytes?: number;
+};
+
+export type FetchedResource = {
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  bytes: Uint8Array;
+  redirects: number;
+};
+
 const MAX_REDIRECTS = 3;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 5_000_000;
@@ -128,8 +140,37 @@ export async function fetchJson(
   };
 }
 
+/** Fetch an image through the same SSRF, redirect, size and timeout guards as HTML. */
+export async function fetchImage(
+  rawUrl: string,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<FetchedResource> {
+  return fetchResource(rawUrl, {
+    fetchImpl: options.fetchImpl,
+    accept: "image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.1",
+    allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+    maxBytes: 8_000_000,
+  });
+}
+
 async function fetchTextResource(rawUrl: string, options: FetchTextOptions): Promise<FetchedPage> {
-  const { timeoutMs, maxBytes, userAgent } = fetchLimits();
+  const resource = await fetchResource(rawUrl, options);
+  return {
+    finalUrl: resource.finalUrl,
+    status: resource.status,
+    contentType: resource.contentType,
+    html: decode(resource.bytes, resource.contentType),
+    bytes: resource.bytes.byteLength,
+    redirects: resource.redirects,
+  };
+}
+
+async function fetchResource(
+  rawUrl: string,
+  options: FetchResourceOptions,
+): Promise<FetchedResource> {
+  const { timeoutMs, maxBytes: limitBytes, userAgent } = fetchLimits();
+  const maxBytes = options.maxBytes ?? limitBytes;
   const fetchImpl = options.fetchImpl ?? defaultFetch;
   const deadline = Date.now() + timeoutMs;
 
@@ -201,13 +242,12 @@ async function fetchTextResource(rawUrl: string, options: FetchTextOptions): Pro
       throw new ImportFailure("FETCH_TOO_LARGE", "FETCH_SOURCE");
     }
 
-    const { bytes, html } = await readBody(response, maxBytes, contentType);
+    const bytes = await readBody(response, maxBytes);
 
     return {
       finalUrl: validated.url.toString(),
       status: response.status,
       contentType,
-      html,
       bytes,
       redirects,
     };
@@ -233,10 +273,9 @@ async function discardBody(response: FetchResponseLike): Promise<void> {
 async function readBody(
   response: FetchResponseLike,
   maxBytes: number,
-  contentType: string,
-): Promise<{ bytes: number; html: string }> {
+): Promise<Uint8Array> {
   if (!response.body) {
-    return { bytes: 0, html: "" };
+    return new Uint8Array();
   }
 
   const reader = response.body.getReader();
@@ -267,7 +306,7 @@ async function readBody(
     offset += chunk.byteLength;
   }
 
-  return { bytes: total, html: decode(merged, contentType) };
+  return merged;
 }
 
 function decode(bytes: Uint8Array, contentType: string): string {

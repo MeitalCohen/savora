@@ -266,6 +266,9 @@ function OfflineLibrary({
         <div>
           <h1 className="text-2xl font-semibold text-ink">{he.offline.libraryTitle}</h1>
           <p className="mt-1 text-sm text-muted">{he.library.count(recipes.length)}</p>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
+            {he.library.intro}
+          </p>
         </div>
         <OfflineLink href="/folders" navigate={navigate} className="btn-secondary">
           {he.offline.foldersTitle}
@@ -276,6 +279,7 @@ function OfflineLibrary({
         id="offline-library"
         title={he.offline.searchPanelTitle}
         active={hasFilters}
+        showTitle={false}
       >
         <form
           className="flex flex-col gap-3 border-t border-line px-4 py-4 sm:flex-row sm:flex-wrap sm:items-end"

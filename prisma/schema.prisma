@@ -190,6 +190,7 @@ enum ActivityAction {
   ISSUE_REPLIED
   CATEGORY_CREATED
   CATEGORY_RENAMED
+  CATEGORY_MOVED
   CATEGORY_DELETED
   CATEGORY_SHARED
   CATEGORY_UNSHARED
@@ -237,6 +238,10 @@ model Recipe {
   servingsText     String?
   difficulty       Difficulty?
   notes            String?
+  /// Optional dish photo. The bytes are resized and re-encoded to JPEG on upload and served
+  /// through `/api/recipes/:id/image`. Null = no picture (the library shows a placeholder).
+  imageMimeType    String?
+  imageData        Bytes?
   /// Quick access: favorites sort first in the library and have their own filter.
   isFavorite       Boolean     @default(false)
   /// Trash: set when the user removes a recipe. Liquidated automatically after the retention

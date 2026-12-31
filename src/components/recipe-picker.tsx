@@ -100,11 +100,13 @@ export function RecipePicker({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3">
-      {/* Selection toolbar sits below the search/filters and above the recipe cards. */}
+      {/* Selection toolbar appears above the cards only once something is selected, so the
+          default library view stays focused on the recipes. */}
       <form
         id={formId}
         method="get"
         action="/shopping-list/add"
+        hidden={count === 0}
         className="card flex flex-wrap items-center gap-x-3 gap-y-2 border-accent/25 bg-surface px-3 py-2"
       >
         <div className="flex min-w-0 items-center gap-2">

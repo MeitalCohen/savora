@@ -312,6 +312,7 @@ curl -X PATCH "$APP_BASE_URL/api/bots/recipes/cmx…" \
 | `folderId` | Move to an existing folder; `null` (or `""`) unfiles. |
 | `folderName` | Create/reuse a folder by name (max 60 chars). Wins over `folderId`. |
 | `favorite` | `true` / `false` to star or unstar. |
+| `image` | Optional dish photo as a base64 data URL (`data:image/jpeg;base64,…`; JPEG/PNG/WebP/GIF). The server resizes it to JPEG ≤ 1600px. Send `null` or `""` to remove the picture; omit the field to keep the current one. |
 | `ingredients` | `[{ name, quantity?, unit?, notes?, isOptional?, confidence? }]`; replaces all ingredients. |
 | `steps` | `[{ text, durationMinutes?, temperatureValue?, temperatureUnit?, notes? }]`; replaces all steps. |
 

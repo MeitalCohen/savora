@@ -29,7 +29,7 @@ export function NewRecipeWorkspace({
       <div
         role="group"
         aria-label={he.form.modeLabel}
-        className="grid grid-cols-3 gap-1.5 rounded-2xl border border-line bg-surface p-1.5"
+        className="mx-auto grid w-full max-w-md grid-cols-3 gap-1 rounded-2xl border border-line bg-surface p-1.5"
       >
         {(["manual", "import", "conversation"] as const).map((option) => {
           const active = mode === option;

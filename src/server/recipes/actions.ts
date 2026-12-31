@@ -8,6 +8,7 @@ import { parseDateInput } from "@/lib/dates";
 import { logActivity } from "@/server/activity/service";
 import { requireUser } from "@/server/auth/current-user";
 
+import { RecipeImageError } from "./image";
 import {
   parseCookingAttemptFormData,
   parseRecipeFormData,
@@ -40,7 +41,18 @@ export async function createRecipeAction(
 
   if (!parsed.ok) return toErrorState(parsed.message, parsed.issues);
 
-  const recipeId = await createRecipe(user.id, parsed.data);
+  let recipeId: string;
+  try {
+    recipeId = await createRecipe(user.id, parsed.data);
+  } catch (error) {
+    if (error instanceof RecipeImageError) {
+      return toErrorState(
+        error.code === "IMAGE_TOO_LARGE" ? he.validation.imageTooLarge : he.validation.imageInvalid,
+        [{ path: "imageData", message: he.validation.imageInvalid }],
+      );
+    }
+    throw error;
+  }
 
   await logActivity({
     userId: user.id,
@@ -74,6 +86,11 @@ export async function updateRecipeAction(
   } catch (error) {
     if (error instanceof Error && error.message === "RECIPE_NOT_FOUND") {
       return toErrorState(he.errors.notFoundBody);
+    }
+    if (error instanceof RecipeImageError) {
+      const message =
+        error.code === "IMAGE_TOO_LARGE" ? he.validation.imageTooLarge : he.validation.imageInvalid;
+      return toErrorState(message, [{ path: "imageData", message }]);
     }
     throw error;
   }

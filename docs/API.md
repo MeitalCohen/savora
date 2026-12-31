@@ -40,10 +40,10 @@ delivery semantics) lives in [`docs/bot/api.md`](bot/api.md).
 
 | Method | Path | Who uses it | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/api/bots/import` | External bots | Import a recipe from a URL or from pasted text. Body `{ userId, url }` → `202 { recipeId, status: "queued" }`; the recipe id is pre-allocated and is the id the recipe will have when the draft is saved. Or body `{ userId, text, sourceUrl? }` → `201 { recipeId, status: "completed", recipe, links }`; text is saved synchronously as a `NEEDS_REVIEW` draft with no import job and no events. Send exactly one of `url` or `text`. |
+| `POST` | `/api/bots/import` | External bots | Import a recipe from a URL or from pasted text. Body `{ userId, url }` → `202 { recipeId, status: "queued" }`; the recipe id is pre-allocated and is the id the recipe will have when the draft is saved. Or body `{ userId, text, sourceUrl?, image? }` → `201 { recipeId, status: "completed", recipe, links }`; text is saved synchronously as a `NEEDS_REVIEW` draft with no import job and no events. `image` is an optional base64 image data URL for text imports. Send exactly one of `url` or `text`. URL imports fetch the page's own photo when available. |
 | `GET` | `/api/bots/recipes` | External bots | Search/list the owner's library. Query: `userId` (required), `q` (title, ingredient, or folder name), `folder` (folder id, `all`, `none`), `favorites=1`, `outcome=all\|successful\|unsuccessful\|notTried`, `sort=newest\|title\|recentlyCooked\|favorites`, `page`, `pageSize` (1–100). Selecting a folder includes its accessible subfolders. |
 | `GET` | `/api/bots/recipes/:id` | External bots | Full recipe (ingredients, steps, sources, attempts), `folder`, and `links: { origin, recipe }`. Returns `202 { recipeId, status }` while the import is queued/running, `404` when absent, failed, or another owner's recipe. |
-| `PATCH` | `/api/bots/recipes/:id` | External bots | Partial edit. Only supplied fields change; `ingredients`/`steps` replace the whole array when supplied. Supports `title`, `description`, `status`, `language`, `prepTimeMinutes`, `cookTimeMinutes`, `totalTimeMinutes`, `servings`, `difficulty`, `notes`, `sourceUrl`, `folderId` (`null` unfiles), `folderName` (create/reuse folder; wins over `folderId`), `favorite`, `ingredients`, `steps`. Returns the updated `{ recipe, links }`. |
+| `PATCH` | `/api/bots/recipes/:id` | External bots | Partial edit. Only supplied fields change; `ingredients`/`steps` replace the whole array when supplied. Supports `title`, `description`, `status`, `language`, `prepTimeMinutes`, `cookTimeMinutes`, `totalTimeMinutes`, `servings`, `difficulty`, `notes`, `sourceUrl`, `image` (base64 data URL; `null`/empty removes it, omit to keep it), `folderId` (`null` unfiles), `folderName` (create/reuse folder; wins over `folderId`), `favorite`, `ingredients`, `steps`. Returns the updated `{ recipe, links }`. |
 | `DELETE` | `/api/bots/recipes/:id` | External bots | Move the recipe to the trash (reversible; never a hard delete). `200 { recipeId, status: "trashed" }`. Idempotent. |
 | `POST` | `/api/bots/recipes/:id/approve` | External bots | Confirm a `DRAFT`/`NEEDS_REVIEW` recipe as `READY`. `200 { recipeId, status: "ready" }`. Idempotent. |
 | `POST` | `/api/bots/recipes/:id/restore` | External bots | Restore from the trash. `200 { recipeId, status: "restored" }`. Idempotent. |
@@ -74,7 +74,8 @@ delivery semantics) lives in [`docs/bot/api.md`](bot/api.md).
       "createdAt": "…",
       "updatedAt": "…",
       "sourceUrl": "https://…",
-      "sourcePlatform": "example.com"
+      "sourcePlatform": "example.com",
+      "imageUrl": "/api/recipes/cmx…/image?v=1767225600000"
     }
   ],
   "page": 1,
@@ -86,7 +87,9 @@ delivery semantics) lives in [`docs/bot/api.md`](bot/api.md).
 
 `GET /api/bots/recipes/:id` and `PATCH /api/bots/recipes/:id` return `{ "recipe": { … }, "links":
 { "origin": "…", "recipe": "…" } }`, where `recipe` adds `language`, `notes`, `ingredients`,
-`steps`, `sources`, `attempts`, cooking summary fields, and `recipeUrl`.
+`steps`, `sources`, `attempts`, cooking summary fields, `imageUrl` (or `null`), and `recipeUrl`.
+The site image endpoint (`GET /api/recipes/:id/image`) requires the signed-in owner's session;
+bot callers receive the relative `imageUrl` alongside the rest of the recipe data.
 
 ## Folders
 

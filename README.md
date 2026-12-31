@@ -63,13 +63,16 @@ Facebook, so import channels and source adapters can be layered on without rewri
   view their recipes, and can add new or existing recipes to them; the owner sees those recipes
   too. Sharing is managed from the folder's "שיתוף" dialog (add recipients, choose whether
   subfolders are included, or remove a share). Shared-folder recipes are read-only for non-owners.
-- **Library cards** show the star and trash on the top edge, the status under the title, and a
-  footer with when the recipe was saved plus the import link it came from.
-- **Library**: search by recipe title *and* ingredient, filter by cooking outcome
-  (successful / unsuccessful / not tried yet), filter to favorites, sort by newest, recently
-  cooked, title, or favorites-first.
-- **Favorites**: a ★ on every recipe card and on the recipe page stars a recipe instantly
-  (optimistic, no reload); `★ מועדפים` in the nav is a one-click shortcut to just those.
+- **Library cards** put the dish photo first (a soft placeholder when there is none), with the
+  favorite heart and recipe-selection checkbox over the photo, the title and cooking time below,
+  and the folder/status badges only when they add information.
+- **Library**: an empty library shows one New recipe button and a friendly cookbook illustration
+  (no search or filters). Once recipes exist, a compact search box with one Filters button, the
+  **הכל / מועדפים / תיקיות** tabs, and a quiet sort dropdown replace the old control panel. Search
+  matches recipe titles *and* ingredient names; Filters holds cooking outcome, folder, and page
+  size; sort by newest, recently cooked, title, or favorites-first.
+- **Favorites**: a heart on every recipe card and on the recipe page favorites a recipe instantly
+  (optimistic, no reload); the **מועדפים** tab is a one-click shortcut to just those.
 - **Shopping lists**: tick several recipe cards and save their ingredients to a **new named list** or
   **merge them into an existing one** in one click. Merging is double-safe: rows already on the
   target list (same recipe, ingredient, unit, and amount) are reported as skipped, not duplicated.
@@ -87,7 +90,10 @@ Facebook, so import channels and source adapters can be layered on without rewri
 - **Manual entry + editor**: add, edit, and delete recipes; per-ingredient quantity wording,
   optional flag, and confidence; per-step duration/temperature. The editor is a **three-step
   wizard** (מצרכים → שלבי הכנה → פרטים נוספים) with a sticky bar, so it never becomes one endless
-  page — saving works from any step, and an invalid hidden field jumps you back to its step.
+  page — saving works from any step, and an invalid hidden field jumps you back to its step. Each
+  recipe can carry an optional **dish photo**: the browser downscales it, the server re-encodes it
+  to JPEG (max 1600px) with `sharp`, and the bytes live in the database (no external file store).
+  URL imports also pull the page's own photo (Schema.org `image` / `og:image`) when available.
 - **"I cooked this"**: outcome (successful / unsuccessful / mixed / not rated), 1–5 rating,
   date, notes, changes made. Full attempt history; the latest attempt drives the badge and filters.
 - **Import from a URL (any site)**: paste a recipe link, watch the pipeline stages, and get a
@@ -487,6 +493,11 @@ Rules encoded in the schema and services:
 - `Recipe.isFavorite` is a per-recipe flag (owner-scoped like everything else) with an index on
   `(ownerId, isFavorite)`; favorites are filterable and sortable, but never move a recipe out of
   its normal sort unless you ask for the favorites sort.
+- `Recipe.imageData` + `Recipe.imageMimeType` hold the optional dish photo as PostgreSQL `bytea`
+  (already resized to JPEG ≤ 1600px). It is served by `GET /api/recipes/:id/image` with the same
+  owner/shared-folder access check as the recipe page and a versioned, cacheable URL. Reads that
+  do not need the bytes (library lists, recipe pages, offline snapshots) select only the MIME
+  type and omit `imageData`, so photos never bloat ordinary queries.
 - Deletion is two-phase: `Recipe.deletedAt` marks a recipe as trashed (invisible to the library,
   read-only, restorable), and only a separate "delete forever" removes the row and its children.
   The retention window is `TRASH_RETENTION_DAYS` (default 7).

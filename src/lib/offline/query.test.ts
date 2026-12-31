@@ -34,6 +34,7 @@ function recipe(overrides: Partial<OfflineRecipe> & { id: string; title: string 
     deletedAt: null,
     sourceUrl: null,
     sourcePlatform: null,
+    imageUrl: null,
     attemptCount: 0,
     latestOutcome: null,
     latestCookedAt: null,
@@ -58,7 +59,7 @@ function category(
 }
 
 const snapshot: OfflineSnapshot = {
-  version: 2,
+  version: 3,
   generatedAt: "2026-01-02T10:00:00.000Z",
   user: { id: "user-1", displayName: "Meital", username: "meital" },
   categories: [

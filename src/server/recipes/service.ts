@@ -11,6 +11,7 @@ import type {
 import { prisma } from "@/server/db";
 import { ALL_CATEGORIES_FILTER, descendantCategoryIds, UNCATEGORIZED_FILTER } from "@/lib/categories";
 import { parseQuantity } from "@/lib/quantity";
+import { recipeImageUrl } from "@/lib/recipe-image";
 import { purgeCutoff } from "@/lib/trash";
 import {
   accessibleCategoryContextForUser,
@@ -26,6 +27,7 @@ import type {
   RecipeFormValues,
 } from "./schema";
 import { isHttpUrl } from "./schema";
+import { normalizeRecipeImageDataUrl, type NormalizedRecipeImage } from "./image";
 
 /**
  * Recipe domain service.
@@ -116,6 +118,8 @@ export type RecipeSummaryDto = OutcomeSummary & {
   /** Primary source URL (the page it was imported from), for the library card. */
   sourceUrl: string | null;
   sourcePlatform: string | null;
+  /** Optional dish photo URL (versioned), or null when the recipe has no picture. */
+  imageUrl: string | null;
 };
 
 export type RecipeDetailDto = RecipeSummaryDto & {
@@ -145,6 +149,7 @@ const listSelect = {
   createdAt: true,
   updatedAt: true,
   deletedAt: true,
+  imageMimeType: true,
   sources: { select: { sourceUrl: true, platform: true }, orderBy: { retrievedAt: "desc" }, take: 1 },
   _count: { select: { ingredients: true } },
   cookingAttempts: {
@@ -183,7 +188,10 @@ const detailInclude = {
 } satisfies Prisma.RecipeInclude;
 
 type ListRow = Prisma.RecipeGetPayload<{ select: typeof listSelect }>;
-type DetailRow = Prisma.RecipeGetPayload<{ include: typeof detailInclude }>;
+type DetailRow = Prisma.RecipeGetPayload<{
+  include: typeof detailInclude;
+  omit: { imageData: true };
+}>;
 
 type AttemptLike = { outcome: CookingOutcome; cookedAt: Date; createdAt?: Date };
 
@@ -509,6 +517,7 @@ export async function getRecipe(ownerId: string, id: string): Promise<RecipeDeta
       ],
     },
     include: detailInclude,
+    omit: { imageData: true },
   });
 
   return row ? toDetail(row) : null;
@@ -532,6 +541,7 @@ export async function listRecipesForOffline(ownerId: string): Promise<RecipeDeta
       ],
     },
     include: detailInclude,
+    omit: { imageData: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
@@ -548,9 +558,44 @@ export async function getPublicRecipeById(
   const row = await prisma.recipe.findFirst({
     where: { id, deletedAt: null, owner: { disabledAt: null } },
     include: detailInclude,
+    omit: { imageData: true },
   });
 
   return row ? { ownerId: row.ownerId, recipe: toDetail(row) } : null;
+}
+
+/**
+ * The stored picture bytes for a viewer who can open the recipe: the owner (including a trashed
+ * recipe) or someone granted access to the folder it is filed in.
+ */
+export async function getRecipeImage(
+  ownerId: string,
+  id: string,
+): Promise<{ data: Uint8Array; mimeType: string } | null> {
+  const sharedIds = await sharedCategoryIdsForUser(ownerId);
+  const row = await prisma.recipe.findFirst({
+    where: {
+      id,
+      OR: [
+        { ownerId },
+        ...(sharedIds.size > 0
+          ? [
+              {
+                deletedAt: null,
+                status: { not: "ARCHIVED" as const },
+                categoryId: { in: [...sharedIds] },
+              },
+            ]
+          : []),
+      ],
+      imageMimeType: { not: null },
+      imageData: { not: null },
+    },
+    select: { imageData: true, imageMimeType: true },
+  });
+
+  if (!row || !row.imageData || !row.imageMimeType) return null;
+  return { data: row.imageData, mimeType: row.imageMimeType };
 }
 
 /** True when a recipe belongs to the owner and is not in the trash. */
@@ -584,6 +629,7 @@ export async function createRecipe(
   options: { id?: string } = {},
 ): Promise<string> {
   const categoryId = await resolveCategoryId(ownerId, values);
+  const image = await imageForCreate(values);
 
   const recipe = await prisma.recipe.create({
     data: {
@@ -592,6 +638,7 @@ export async function createRecipe(
       ...(options.id ? { id: options.id } : {}),
       ownerId,
       ...toScalars(values),
+      ...(image ? { imageData: image.data, imageMimeType: image.mimeType } : {}),
       categoryId,
       ingredients: { create: values.ingredients.map(toIngredientRow) },
       steps: { create: values.steps.map(toStepRow) },
@@ -618,9 +665,13 @@ export async function updateRecipe(
   const knownUrls = new Set(existing.sources.map((source) => source.sourceUrl));
   const shouldAddSource = values.sourceUrl !== "" && !knownUrls.has(values.sourceUrl);
   const categoryId = await resolveCategoryId(ownerId, values);
+  const imageChange = await imageChangeForUpdate(values);
 
   await prisma.$transaction([
-    prisma.recipe.update({ where: { id }, data: { ...toScalars(values), categoryId } }),
+    prisma.recipe.update({
+      where: { id },
+      data: { ...toScalars(values), categoryId, ...imageChange },
+    }),
     prisma.ingredient.deleteMany({ where: { recipeId: id } }),
     prisma.instructionStep.deleteMany({ where: { recipeId: id } }),
     ...(values.ingredients.length > 0
@@ -777,6 +828,7 @@ function toSummary(row: ListRow): RecipeSummaryDto {
     deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
     sourceUrl: row.sources[0]?.sourceUrl ?? null,
     sourcePlatform: row.sources[0]?.platform ?? null,
+    imageUrl: row.imageMimeType ? recipeImageUrl(row.id, row.updatedAt) : null,
     ...summarizeAttempts(row.cookingAttempts),
   };
 }
@@ -805,6 +857,7 @@ function toDetail(row: DetailRow): RecipeDetailDto {
     deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
     sourceUrl: row.sources[0]?.sourceUrl ?? null,
     sourcePlatform: row.sources[0]?.platform ?? null,
+    imageUrl: row.imageMimeType ? recipeImageUrl(row.id, row.updatedAt) : null,
     ingredients: row.ingredients.map((ingredient) => ({
       id: ingredient.id,
       position: ingredient.position,
@@ -877,6 +930,29 @@ type RecipeScalars = {
   difficulty: Difficulty | null;
   notes: string | null;
 };
+
+/** A newly submitted picture for create, normalized; null when the recipe has none. */
+async function imageForCreate(values: RecipeFormValues): Promise<NormalizedRecipeImage | null> {
+  if (values.imageData.trim() === "") return null;
+  return normalizeRecipeImageDataUrl(values.imageData);
+}
+
+/**
+ * Picture columns changed by an edit: a new upload replaces the image, the explicit remove
+ * flag clears it, and an empty field without the flag leaves the existing picture untouched.
+ */
+async function imageChangeForUpdate(
+  values: RecipeFormValues,
+): Promise<Partial<Pick<Prisma.RecipeUpdateInput, "imageData" | "imageMimeType">>> {
+  if (values.imageData.trim() !== "") {
+    const image = await normalizeRecipeImageDataUrl(values.imageData);
+    return { imageData: image.data, imageMimeType: image.mimeType };
+  }
+  if (values.removeImage) {
+    return { imageData: null, imageMimeType: null };
+  }
+  return {};
+}
 
 function toScalars(values: RecipeFormValues): RecipeScalars {
   const servings = parseQuantity(values.servings);

@@ -27,6 +27,7 @@ import { maintenanceStaleAfterMs } from "@/server/maintenance/service";
 import {
   OUTCOME_FILTERS,
   SORT_OPTIONS,
+  recipeImageDataUrlSchema,
   type CookingAttemptFormValues,
   type LibraryQuery,
 } from "@/server/recipes/schema";
@@ -141,6 +142,12 @@ const importRecipeInput = z.object({
     .optional()
     .describe(
       "Optional public http(s) URL where the pasted text came from. Recorded as the recipe's source for `text` imports; ignored for `url` imports, where the URL itself is the source.",
+    ),
+  image: recipeImageDataUrlSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Optional dish photo for `text` imports, as a base64 data URL (data:image/jpeg;base64,…). It is resized to JPEG before saving. Only valid with `text`; `url` imports use the page's own photo when available.",
     ),
   waitSeconds: z.coerce
     .number()
@@ -375,12 +382,16 @@ export function registerRecipeTools(server: McpServer, deps: McpServerDeps): voi
       if (url === "" && text === "") {
         return errorResult("INVALID_REQUEST", "Send one of url or text.");
       }
+      if (url !== "" && input.image) {
+        return errorResult("INVALID_REQUEST", "image is only supported with text imports.");
+      }
 
       if (text !== "") {
         const result = await importPastedRecipe({
           ownerId: userId,
           text,
           sourceUrl: input.sourceUrl ?? "",
+          image: input.image ?? "",
         });
         if (!result.ok) return errorResult("INVALID_REQUEST", result.message);
 
@@ -455,7 +466,7 @@ export function registerRecipeTools(server: McpServer, deps: McpServerDeps): voi
     {
       title: "Update recipe",
       description:
-        "Partially edit an existing recipe. Only fields you send change; sending ingredients or steps replaces that whole array. Fields: title, description, status (DRAFT|NEEDS_REVIEW|READY|ARCHIVED), language, prepTimeMinutes, cookTimeMinutes, totalTimeMinutes, servings, difficulty (EASY|MEDIUM|HARD), notes, sourceUrl, folderId (null unfiles), folderName (create/reuse a folder; wins over folderId), favorite (boolean), ingredients [{name, quantity?, unit?, notes?, isOptional?, confidence?}], steps [{text, durationMinutes?, temperatureValue?, temperatureUnit?, notes?}]. Call get_recipe first if you need the current arrays before replacing them.",
+        "Partially edit an existing recipe. Only fields you send change; sending ingredients or steps replaces that whole array. Fields: title, description, status (DRAFT|NEEDS_REVIEW|READY|ARCHIVED), language, prepTimeMinutes, cookTimeMinutes, totalTimeMinutes, servings, difficulty (EASY|MEDIUM|HARD), notes, sourceUrl, image (base64 image data URL; null or empty removes the picture, omit to keep it), folderId (null unfiles), folderName (create/reuse a folder; wins over folderId), favorite (boolean), ingredients [{name, quantity?, unit?, notes?, isOptional?, confidence?}], steps [{text, durationMinutes?, temperatureValue?, temperatureUnit?, notes?}]. Call get_recipe first if you need the current arrays before replacing them.",
       inputSchema: updateRecipeInput,
       annotations: {
         readOnlyHint: false,

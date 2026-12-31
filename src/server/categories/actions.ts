@@ -10,6 +10,7 @@ import {
   parseCategoryNameFormData,
   parseCategoryParentId,
   parseDeleteCategoryFormData,
+  parseMoveCategoryFormData,
   parseMoveRecipesFormData,
   parseShareCategoryFormData,
 } from "./schema";
@@ -20,6 +21,7 @@ import {
   deleteCategoryWithOptions,
   findOrCreateCategoryId,
   getCategory,
+  moveCategory,
   removeCategoryShare,
   renameCategory,
   shareCategoryByEmails,
@@ -122,6 +124,46 @@ export async function renameCategoryAction(
 
   revalidateCategories();
   return { status: "updated", message: he.categories.renamed };
+}
+
+export type MoveCategoryFormState = {
+  status: "moved" | "error";
+  message: string;
+} | null;
+
+/** Moves an owned folder (with its subtree) to another parent or to the top level. */
+export async function moveCategoryAction(
+  _previousState: MoveCategoryFormState,
+  formData: FormData,
+): Promise<MoveCategoryFormState> {
+  const user = await requireUser();
+  const parsed = parseMoveCategoryFormData(formData);
+  if (!parsed.ok) return { status: "error", message: parsed.message };
+
+  let category: { id: string; name: string; parentId: string | null };
+  try {
+    category = await moveCategory(user.id, parsed.data.id, parsed.data.parentId);
+  } catch (error) {
+    if (error instanceof Error && error.message === "CATEGORY_MOVE_INVALID") {
+      return { status: "error", message: he.categories.moveFolderInvalid };
+    }
+    if (error instanceof Error && error.message === "CATEGORY_NOT_FOUND") {
+      return { status: "error", message: he.categories.notFound };
+    }
+    throw error;
+  }
+
+  await logActivity({
+    userId: user.id,
+    action: "CATEGORY_MOVED",
+    targetType: "category",
+    targetId: category.id,
+    targetLabel: category.name,
+    metadata: { channel: "WEBSITE", parentId: category.parentId },
+  });
+
+  revalidateCategories();
+  return { status: "moved", message: he.categories.movedFolder };
 }
 
 /** Deleting a folder only unfiles its recipes; they stay in the library. */

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 
+import { IconTooltipLayer } from "@/components/icon-tooltip-layer";
 import { PwaSupport } from "@/components/pwa-support";
 import { he } from "@/lib/i18n/he";
 
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </Script>
         <PwaSupport />
         {children}
+        <IconTooltipLayer />
       </body>
     </html>
   );

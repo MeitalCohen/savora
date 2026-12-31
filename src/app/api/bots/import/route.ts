@@ -6,6 +6,7 @@ import { apiError, appBaseUrl, botAuthErrorResponse, readJsonBody } from "@/serv
 import { importPastedRecipe } from "@/server/import/pasted";
 import { processImportJob } from "@/server/import/pipeline";
 import { submitImport } from "@/server/import/service";
+import { recipeImageDataUrlSchema } from "@/server/recipes/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,8 @@ const requestSchema = z.object({
   url: z.string().trim().min(1).max(2048).optional(),
   text: z.string().trim().min(1).max(20_000).optional(),
   sourceUrl: z.string().trim().max(2048).optional(),
+  /** Optional dish photo for text imports, as a base64 data URL. */
+  image: recipeImageDataUrlSchema.nullable().optional(),
   userId: z.string().trim().min(1).max(200).optional(),
   user_id: z.string().trim().min(1).max(200).optional(),
 });
@@ -60,12 +63,16 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (url === "" && text === "") {
     return apiError(400, "INVALID_REQUEST", "Send one of url or text.");
   }
+  if (url !== "" && parsed.data.image) {
+    return apiError(400, "INVALID_REQUEST", "image is only supported with text imports.");
+  }
 
   if (text !== "") {
     const saved = await importPastedRecipe({
       ownerId: userId,
       text,
       sourceUrl: parsed.data.sourceUrl ?? "",
+      image: parsed.data.image ?? "",
     });
     if (!saved.ok) return apiError(400, "INVALID_REQUEST", saved.message);
 

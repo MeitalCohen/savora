@@ -191,6 +191,17 @@ export default async function RecipePage({
         ) : null}
       </header>
 
+      {recipe.imageUrl ? (
+        <div className="overflow-hidden rounded-2xl border border-line bg-paper">
+          {/* eslint-disable-next-line @next/next/no-img-element -- authenticated same-origin image route */}
+          <img
+            src={recipe.imageUrl}
+            alt={he.form.imageAlt(recipe.title)}
+            className="aspect-[16/9] max-h-[28rem] w-full object-cover"
+          />
+        </div>
+      ) : null}
+
       {!isOwner ? (
         <div
           role="status"

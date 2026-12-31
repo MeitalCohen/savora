@@ -2,7 +2,7 @@ import type { CategorySelectOption } from "@/server/categories/service";
 import type { RecipeDetailDto } from "@/server/recipes/service";
 
 /** Bump when the snapshot shape changes so older device copies are rejected and refetched. */
-export const OFFLINE_SNAPSHOT_VERSION = 2;
+export const OFFLINE_SNAPSHOT_VERSION = 3;
 
 /**
  * A recipe as it is stored on the device. `updatedAt` (inherited from the DTO) is the recipe's

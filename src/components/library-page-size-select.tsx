@@ -4,8 +4,8 @@ import { he } from "@/lib/i18n/he";
 import { LIBRARY_PAGE_SIZES, LIBRARY_PAGE_SIZE_COOKIE } from "@/lib/library-pagination";
 
 /**
- * Page-size picker for the library filters. Changing it remembers the choice in a cookie and
- * re-submits the filter form so the new size applies immediately (and to later visits).
+ * Page-size picker for the library filters. Changing it remembers the choice in a cookie; the
+ * filter dialog's Apply button (or the next search/sort submit) sends the value in the form.
  */
 export function LibraryPageSizeSelect({ value }: { value: number }) {
   return (
@@ -20,7 +20,6 @@ export function LibraryPageSizeSelect({ value }: { value: number }) {
         defaultValue={String(value)}
         onChange={(event) => {
           document.cookie = `${LIBRARY_PAGE_SIZE_COOKIE}=${event.currentTarget.value}; path=/; max-age=31536000; samesite=lax`;
-          event.currentTarget.form?.requestSubmit();
         }}
       >
         {LIBRARY_PAGE_SIZES.map((size) => (

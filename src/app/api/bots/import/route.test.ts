@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/server/db";
@@ -89,6 +90,32 @@ describe("POST /api/bots/import", () => {
       where: { recipeId: payload.recipeId },
     });
     expect(source).toMatchObject({ sourceType: "COMMENT", sourceUrl: REEL });
+  });
+
+  it("stores an optional dish photo with a text import", async () => {
+    const png = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: { r: 30, g: 150, b: 80 } },
+    })
+      .png()
+      .toBuffer();
+    const response = await importRoute(
+      postImport({
+        userId,
+        text: HEBREW_CAPTION,
+        image: `data:image/png;base64,${png.toString("base64")}`,
+      }),
+    );
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as {
+      recipeId: string;
+      recipe: { imageUrl: string | null };
+    };
+    expect(payload.recipe.imageUrl).toContain(`/api/recipes/${payload.recipeId}/image`);
+    const stored = await prisma.recipe.findUniqueOrThrow({
+      where: { id: payload.recipeId },
+      select: { imageMimeType: true },
+    });
+    expect(stored.imageMimeType).toBe("image/jpeg");
   });
 
   it("requires exactly one of url or text", async () => {

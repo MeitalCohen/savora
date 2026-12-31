@@ -7,12 +7,13 @@ import {
   dispatchBotImportEvent,
   type BotImportEventPublisher,
 } from "@/server/events/service";
+import { recipeImageBytesToDataUrl } from "@/server/recipes/image";
 import { createRecipe } from "@/server/recipes/service";
 
 import { parseRecipeCaption, type CaptionParse } from "./caption-parser";
-import { buildDraftValues, normalizeLanguage } from "./draft";
+import { buildDraftValues, extractRecipeImageUrl, normalizeLanguage } from "./draft";
 import { isBlockedFailure, ImportFailure, toImportFailure } from "./errors";
-import { fetchHtml, type FetchLike } from "./fetcher";
+import { fetchHtml, fetchImage, type FetchLike } from "./fetcher";
 import { extractRecipeJsonLd } from "./jsonld";
 import { extractRecipeMicrodata } from "./microdata";
 import { extractHtmlLang, extractReadableText } from "./readable";
@@ -274,6 +275,13 @@ async function resolveWebpageDraft(
         extracted: structured,
       });
 
+      await attachImportedImage(
+        draft.values,
+        extractRecipeImageUrl({ html: page.html, recipe: structured, pageUrl: page.finalUrl }),
+        deps,
+        evidence,
+      );
+
       return {
         values: draft.values,
         source: {
@@ -325,24 +333,34 @@ async function resolveWebpageDraft(
       warnings,
     });
 
+    const values: RecipeFormValues = {
+      title,
+      description: parsed.description,
+      status: "NEEDS_REVIEW",
+      language: htmlLang ? normalizeLanguage(null, htmlLang) : parsed.language,
+      prepTime: "",
+      cookTime: "",
+      totalTime: "",
+      servings: "",
+      difficulty: "",
+      notes: "",
+      sourceUrl: page.finalUrl,
+      imageData: "",
+      removeImage: false,
+      categoryId: "",
+      newCategoryName: "",
+      ingredients: parsed.ingredients,
+      steps: parsed.steps,
+    };
+    await attachImportedImage(
+      values,
+      extractRecipeImageUrl({ html: page.html, recipe: null, pageUrl: page.finalUrl }),
+      deps,
+      evidence,
+    );
+
     return {
-      values: {
-        title,
-        description: parsed.description,
-        status: "NEEDS_REVIEW",
-        language: htmlLang ? normalizeLanguage(null, htmlLang) : parsed.language,
-        prepTime: "",
-        cookTime: "",
-        totalTime: "",
-        servings: "",
-        difficulty: "",
-        notes: "",
-        sourceUrl: page.finalUrl,
-        categoryId: "",
-        newCategoryName: "",
-        ingredients: parsed.ingredients,
-        steps: parsed.steps,
-      },
+      values,
       source: {
         title,
         author: null,
@@ -577,6 +595,8 @@ function parsedDraft(options: {
       difficulty: "",
       notes: "",
       sourceUrl: options.sourceUrl,
+      imageData: "",
+      removeImage: false,
       categoryId: "",
       newCategoryName: "",
       ingredients: options.parsed.ingredients,
@@ -614,6 +634,20 @@ async function tryLinkedRecipe(
     });
     if (!draft) return null;
 
+    const evidence: Evidence = {
+      finalUrl: page.finalUrl,
+      httpStatus: page.status,
+      ingredientCount: draft.counts.ingredients,
+      stepCount: draft.counts.steps,
+      extracted: jsonLd.recipe,
+    };
+    await attachImportedImage(
+      draft.values,
+      extractRecipeImageUrl({ html: page.html, recipe: jsonLd.recipe, pageUrl: page.finalUrl }),
+      deps,
+      evidence,
+    );
+
     return {
       values: draft.values,
       source: {
@@ -623,17 +657,33 @@ async function tryLinkedRecipe(
         externalId: null,
         accessStatus: "SUCCESS",
       },
-      evidence: {
-        finalUrl: page.finalUrl,
-        httpStatus: page.status,
-        ingredientCount: draft.counts.ingredients,
-        stepCount: draft.counts.steps,
-        extracted: jsonLd.recipe,
-      },
+      evidence,
       warnings: draft.warnings,
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Best-effort download of the dish photo declared by the imported page. A missing or blocked
+ * image never fails the import — the recipe is simply saved without a picture.
+ */
+async function attachImportedImage(
+  values: RecipeFormValues,
+  imageUrl: string | null,
+  deps: ImportDeps,
+  evidence: Evidence,
+): Promise<void> {
+  if (!imageUrl) return;
+  Object.assign(evidence, { imageUrl });
+  try {
+    const fetched = await fetchImage(imageUrl, { fetchImpl: deps.fetchImpl });
+    values.imageData = recipeImageBytesToDataUrl(fetched.bytes, fetched.contentType);
+  } catch (error) {
+    Object.assign(evidence, {
+      imageFetchError: error instanceof Error ? error.message : "unknown",
+    });
   }
 }
 

@@ -161,6 +161,8 @@ export function emptyRecipeValues(overrides: Partial<RecipeFormValues> = {}): Re
     difficulty: "",
     notes: "",
     sourceUrl: "",
+    imageData: "",
+    removeImage: false,
     categoryId: "",
     newCategoryName: "",
     ingredients: [],

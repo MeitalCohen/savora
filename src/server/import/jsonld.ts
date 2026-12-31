@@ -20,6 +20,7 @@ export type JsonLdRecipe = {
   recipeInstructions?: unknown;
   inLanguage?: unknown;
   author?: unknown;
+  image?: unknown;
 };
 
 export type JsonLdExtraction = {

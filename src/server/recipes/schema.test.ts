@@ -109,6 +109,43 @@ describe("parseRecipeFormData", () => {
   });
 });
 
+describe("parseRecipeFormData images", () => {
+  it("accepts an empty picture and a base64 image data URL", () => {
+    const withoutImage = parseRecipeFormData(recipeForm());
+    expect(withoutImage.ok).toBe(true);
+    if (!withoutImage.ok) return;
+    expect(withoutImage.data.imageData).toBe("");
+    expect(withoutImage.data.removeImage).toBe(false);
+
+    const withImage = parseRecipeFormData(
+      recipeForm({ imageData: "data:image/jpeg;base64,AAAA" }),
+    );
+    expect(withImage.ok).toBe(true);
+    if (!withImage.ok) return;
+    expect(withImage.data.imageData).toBe("data:image/jpeg;base64,AAAA");
+  });
+
+  it("reads the remove-picture flag", () => {
+    const result = parseRecipeFormData(recipeForm({ removeImage: "1" }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.removeImage).toBe(true);
+  });
+
+  it("rejects image payloads that are not base64 image data URLs", () => {
+    for (const imageData of [
+      "https://example.com/picture.jpg",
+      "data:text/plain;base64,AAAA",
+      "data:image/jpeg,not-base64",
+    ]) {
+      const result = parseRecipeFormData(recipeForm({ imageData }));
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.message).toBe(he.validation.imageInvalid);
+    }
+  });
+});
+
 describe("parseCookingAttemptFormData", () => {
   it("accepts an attempt with defaults", () => {
     const form = new FormData();

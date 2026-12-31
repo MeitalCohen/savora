@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
   deleteRecipe,
   findRecipesByTitle,
   getRecipe,
+  getRecipeImage,
   listRecipeChoices,
   listRecipes,
   listRecipesPage,
@@ -1103,5 +1105,82 @@ describe("listRecipeChoices", () => {
         { id: soup, title: "מרק", categoryId: null },
       ]),
     );
+  });
+});
+
+describe("recipe images", () => {
+  async function pngDataUrl(width = 2400, height = 1200): Promise<string> {
+    const png = await sharp({
+      create: {
+        width,
+        height,
+        channels: 3,
+        background: { r: 200, g: 100, b: 50 },
+      },
+    })
+      .png()
+      .toBuffer();
+    return `data:image/png;base64,${png.toString("base64")}`;
+  }
+
+  it("stores an uploaded photo as a resized JPEG and exposes its URL", async () => {
+    const ownerId = await createUser("meital");
+    const recipeId = await createRecipe(
+      ownerId,
+      recipeValues({ fields: { title: "עוגה" } }),
+    );
+
+    await updateRecipe(ownerId, recipeId, {
+      ...recipeValues({ fields: { title: "עוגה" } }),
+      imageData: await pngDataUrl(),
+      removeImage: false,
+    });
+
+    const recipe = await getRecipe(ownerId, recipeId);
+    expect(recipe).not.toBeNull();
+    expect(recipe?.imageUrl).toBe(`/api/recipes/${recipeId}/image?v=${Date.parse(recipe!.updatedAt)}`);
+
+    const image = await getRecipeImage(ownerId, recipeId);
+    expect(image?.mimeType).toBe("image/jpeg");
+    expect(image).not.toBeNull();
+    const meta = await sharp(Buffer.from(image!.data)).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect(meta.width).toBe(1600);
+    expect(meta.height).toBe(800);
+  });
+
+  it("keeps the current photo on edits without a new image and clears it on remove", async () => {
+    const ownerId = await createUser("meital");
+    const base = recipeValues({ fields: { title: "מרק" } });
+    const recipeId = await createRecipe(ownerId, {
+      ...base,
+      imageData: await pngDataUrl(400, 300),
+      removeImage: false,
+    });
+
+    const kept = await getRecipeImage(ownerId, recipeId);
+    expect(kept).not.toBeNull();
+
+    await updateRecipe(ownerId, recipeId, recipeValues({ fields: { title: "מרק חדש" } }));
+    expect(await getRecipeImage(ownerId, recipeId)).not.toBeNull();
+
+    await updateRecipe(ownerId, recipeId, {
+      ...recipeValues({ fields: { title: "מרק חדש" } }),
+      removeImage: true,
+    });
+    expect(await getRecipeImage(ownerId, recipeId)).toBeNull();
+    expect((await getRecipe(ownerId, recipeId))?.imageUrl).toBeNull();
+  });
+
+  it("does not let another user read a shared-folder recipe image without access", async () => {
+    const ownerId = await createUser("meital");
+    const strangerId = await createUser("stranger");
+    const recipeId = await createRecipe(ownerId, {
+      ...recipeValues({ fields: { title: "עוגה" } }),
+      imageData: await pngDataUrl(10, 10),
+      removeImage: false,
+    });
+
+    expect(await getRecipeImage(strangerId, recipeId)).toBeNull();
   });
 });

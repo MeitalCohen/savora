@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/server/db";
@@ -246,6 +247,57 @@ describe("PATCH /api/bots/recipes/:id", () => {
     expect(body.recipe.ingredients).toHaveLength(2);
     expect(body.recipe.ingredients[0]).toMatchObject({ name: "קמח", quantity: "3" });
     expect(body.recipe.steps[0]).toMatchObject({ text: "לאפות", durationMinutes: 30 });
+  });
+
+  it("sets and clears the optional dish photo", async () => {
+    const ownerId = await createUser();
+    const recipeId = await createRecipe(ownerId, "עוגה");
+    const png = await sharp({
+      create: { width: 800, height: 600, channels: 3, background: { r: 200, g: 100, b: 50 } },
+    })
+      .png()
+      .toBuffer();
+    const image = `data:image/png;base64,${png.toString("base64")}`;
+
+    const set = await patchRecipeRoute(
+      new Request(`http://localhost/api/bots/recipes/${recipeId}`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ userId: ownerId, image }),
+      }),
+      routeContext(recipeId),
+    );
+    expect(set.status).toBe(200);
+    const setBody = (await set.json()) as { recipe: { imageUrl: string | null } };
+    expect(setBody.recipe.imageUrl).toContain(`/api/recipes/${recipeId}/image`);
+    const stored = await prisma.recipe.findUniqueOrThrow({
+      where: { id: recipeId },
+      select: { imageMimeType: true, imageData: true },
+    });
+    expect(stored.imageMimeType).toBe("image/jpeg");
+    expect(stored.imageData?.byteLength ?? 0).toBeGreaterThan(0);
+
+    // Omitting the field keeps the picture; null removes it.
+    const untouched = await patchRecipeRoute(
+      new Request(`http://localhost/api/bots/recipes/${recipeId}`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ userId: ownerId, title: "עוגה חדשה" }),
+      }),
+      routeContext(recipeId),
+    );
+    expect(((await untouched.json()) as { recipe: { imageUrl: string | null } }).recipe.imageUrl).not.toBeNull();
+
+    const cleared = await patchRecipeRoute(
+      new Request(`http://localhost/api/bots/recipes/${recipeId}`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ userId: ownerId, image: null }),
+      }),
+      routeContext(recipeId),
+    );
+    expect(cleared.status).toBe(200);
+    expect(((await cleared.json()) as { recipe: { imageUrl: string | null } }).recipe.imageUrl).toBeNull();
   });
 
   it("moves a recipe to an existing folder and unfiles with null", async () => {

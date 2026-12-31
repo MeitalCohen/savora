@@ -26,6 +26,7 @@ function recipe(overrides: Partial<RecipeDetailDto> = {}): RecipeDetailDto {
     deletedAt: null,
     sourceUrl: "https://www.example.com/recipe",
     sourcePlatform: "example.com",
+    imageUrl: null,
     attemptCount: 1,
     latestOutcome: "SUCCESSFUL",
     latestCookedAt: "2026-12-20T10:00:00.000Z",

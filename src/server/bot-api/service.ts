@@ -15,6 +15,7 @@ import {
   type LibraryQuery,
   type RecipeFormValues,
 } from "@/server/recipes/schema";
+import { RecipeImageError } from "@/server/recipes/image";
 import {
   addCookingAttempt,
   approveRecipe,
@@ -272,6 +273,8 @@ function recipeDetailToFormValues(recipe: RecipeDetailDto): RecipeFormValues {
     difficulty: recipe.difficulty ?? "",
     notes: recipe.notes ?? "",
     sourceUrl: recipe.sourceUrl ?? "",
+    imageData: "",
+    removeImage: false,
     categoryId: recipe.category?.id ?? "",
     newCategoryName: "",
     ingredients: recipe.ingredients.map((ingredient) => ({
@@ -304,6 +307,10 @@ function applyRecipePatch(target: RecipeFormValues, patch: BotRecipeUpdate): voi
   if (patch.difficulty !== undefined) target.difficulty = patch.difficulty;
   if (patch.notes !== undefined) target.notes = patch.notes;
   if (patch.sourceUrl !== undefined) target.sourceUrl = patch.sourceUrl;
+  if (patch.image !== undefined) {
+    target.imageData = patch.image ?? "";
+    target.removeImage = patch.image === null || patch.image === "";
+  }
   // `folderName` wins over `folderId`, matching the website editor. An absent folder field
   // leaves the current folder untouched.
   if (patch.folderName !== undefined) {
@@ -353,7 +360,23 @@ export async function updateBotRecipe(
     };
   }
 
-  await updateRecipe(ownerId, recipeId, parsed.data);
+  try {
+    await updateRecipe(ownerId, recipeId, parsed.data);
+  } catch (error) {
+    if (error instanceof RecipeImageError) {
+      return {
+        ok: false,
+        reason: "invalid",
+        issues: [
+          {
+            path: "image",
+            message: error.code === "IMAGE_TOO_LARGE" ? he.validation.imageTooLarge : he.validation.imageInvalid,
+          },
+        ],
+      };
+    }
+    throw error;
+  }
   if (patch.favorite !== undefined) {
     await setRecipeFavorite(ownerId, recipeId, patch.favorite);
   }

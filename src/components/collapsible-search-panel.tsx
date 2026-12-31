@@ -44,6 +44,7 @@ export function CollapsibleSearchPanel({
   title,
   defaultOpen = true,
   active = false,
+  showTitle = true,
   children,
 }: {
   id: SearchPanelId;
@@ -51,6 +52,8 @@ export function CollapsibleSearchPanel({
   defaultOpen?: boolean;
   /** Shows a small "filter active" chip so a minimized panel still reveals active filters. */
   active?: boolean;
+  /** `false` renders only the toggle icon on the side — the title stays as the accessible name. */
+  showTitle?: boolean;
   children: ReactNode;
 }) {
   const panelId = useId();
@@ -71,44 +74,66 @@ export function CollapsibleSearchPanel({
 
   const actionLabel = open ? he.common.collapse : he.common.expand;
 
+  const toggleButton = (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-expanded={open}
+      aria-controls={panelId}
+      aria-label={`${actionLabel} ${title}`}
+      title={`${actionLabel} ${title}`}
+      className={cn(
+        "flex min-w-0 items-center gap-2 rounded-lg text-start text-sm font-medium text-ink transition-colors hover:text-accent",
+        showTitle ? "min-h-11 w-full" : "size-9 shrink-0 justify-center",
+      )}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+        className={cn(
+          "size-4 shrink-0 text-muted transition-transform",
+          open ? "rotate-0" : "-rotate-90",
+        )}
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+      {showTitle ? <span className="truncate">{title}</span> : null}
+      {active ? (
+        <span className="chip shrink-0 bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
+          {he.common.filterActive}
+        </span>
+      ) : null}
+    </button>
+  );
+
+  if (showTitle) {
+    return (
+      <section className="card overflow-hidden">
+        <div className="flex items-center px-4 py-2">{toggleButton}</div>
+        <div id={panelId} hidden={!open}>
+          {children}
+        </div>
+      </section>
+    );
+  }
+
+  // Icon-only layout: no title row at all, the chevron lives on the side of the panel content.
   return (
     <section className="card overflow-hidden">
-      <div className="px-4 py-2">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          aria-controls={panelId}
-          aria-label={`${actionLabel} ${title}`}
-          title={`${actionLabel} ${title}`}
-          className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg text-start text-sm font-medium text-ink transition-colors hover:text-accent"
+      <div className="flex items-start">
+        <div
+          id={panelId}
+          hidden={!open}
+          className="min-w-0 flex-1 [&>*]:border-t-0"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-            className={cn(
-              "size-4 shrink-0 text-muted transition-transform",
-              open ? "rotate-0" : "-rotate-90",
-            )}
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-          <span className="truncate">{title}</span>
-          {active ? (
-            <span className="chip shrink-0 bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
-              {he.common.filterActive}
-            </span>
-          ) : null}
-        </button>
-      </div>
-
-      <div id={panelId} hidden={!open}>
-        {children}
+          {children}
+        </div>
+        <div className="flex shrink-0 items-start p-1.5">{toggleButton}</div>
       </div>
     </section>
   );

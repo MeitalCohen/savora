@@ -67,7 +67,8 @@ export function DeleteCategoryDialog({
   );
 }
 
-function DeleteCategoryDialogForm({
+/** Controlled delete-folder dialog body; rendered by the folder menu. */
+export function DeleteCategoryDialogForm({
   category,
   categories,
   onClose,
