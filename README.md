@@ -94,6 +94,11 @@ Facebook, so import channels and source adapters can be layered on without rewri
   recipe can carry an optional **dish photo**: the browser downscales it, the server re-encodes it
   to JPEG (max 1600px) with `sharp`, and the bytes live in the database (no external file store).
   URL imports also pull the page's own photo (Schema.org `image` / `og:image`) when available.
+- **Read aloud**: the recipe page has a voice panel that reads the **ingredients** or the
+  **cooking steps** aloud with the browser's built-in speech synthesis (free, on-device; no
+  server or API key). Pick the mode, voice, and speed; play/pause, previous/next, and stop; the
+  current item is shown as it is spoken and the screen stays awake while reading. See
+  [the design doc](docs/design/recipe-voice.md).
 - **"I cooked this"**: outcome (successful / unsuccessful / mixed / not rated), 1–5 rating,
   date, notes, changes made. Full attempt history; the latest attempt drives the badge and filters.
 - **Import from a URL (any site)**: paste a recipe link, watch the pipeline stages, and get a

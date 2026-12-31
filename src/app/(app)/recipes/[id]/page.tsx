@@ -11,10 +11,12 @@ import { FavoriteButton } from "@/components/favorite-button";
 import { OutcomeChip, RatingStars } from "@/components/outcome-chip";
 import { RecipeIngredients } from "@/components/recipe-ingredients";
 import { RecipeSourceTag } from "@/components/recipe-source-tag";
+import { RecipeVoice } from "@/components/recipe-voice";
 import { categoryColor } from "@/lib/category-colors";
 import { formatDate, todayDateInput } from "@/lib/dates";
 import { he } from "@/lib/i18n/he";
 import { buildRecipeExportText } from "@/lib/recipe-export";
+import { buildIngredientSpeechLines, buildStepSpeechLines } from "@/lib/recipe-speech";
 import { daysUntilPurge } from "@/lib/trash";
 import { getCurrentUser, requireUser } from "@/server/auth/current-user";
 import {
@@ -59,6 +61,8 @@ export default async function RecipePage({
   const isOwner = recipe.ownerId === user.id;
   const categoryTag = recipe.category ? categoryColor(recipe.category.id) : null;
   const exportText = buildRecipeExportText(recipe);
+  const ingredientSpeech = buildIngredientSpeechLines(recipe.ingredients);
+  const stepSpeech = buildStepSpeechLines(recipe.steps);
   const unapproved = recipe.status === "DRAFT" || recipe.status === "NEEDS_REVIEW";
 
   const missing: string[] = [];
@@ -315,6 +319,14 @@ export default async function RecipePage({
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {ingredientSpeech.length > 0 || stepSpeech.length > 0 ? (
+        <RecipeVoice
+          language={recipe.language}
+          ingredients={ingredientSpeech}
+          steps={stepSpeech}
+        />
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
